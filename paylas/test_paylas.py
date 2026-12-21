@@ -435,12 +435,29 @@ class PaylasimDenemesi(unittest.TestCase):
 
     # --- saat korumaları ---
     def test_gec_saatte_de_paylasir(self):
-        self.assertEqual(self.calistir(saat="16:05"), "tamam")
+        self.assertEqual(self.calistir(saat="10:35"), "tamam")
         self.assertEqual(len(S.yayinlar()), 1)
 
-    def test_23ten_sonra_paylasmaz(self):
-        self.assertIn("23:00", self.calistir(saat="23:05"))
+    def test_11den_sonra_paylasmaz(self):
+        # Rıdvan 21 Ara 2026: "o günkü paylaşım zaten öğlen saat 11 i geçtikten sonra gereksiz hale geliyor."
+        for saat in ("11:00", "11:05", "16:05", "23:05"):
+            r = self.calistir(saat=saat)
+            self.assertIn("11:00", r)
+            self.assertIn("atlandı", r)
         self.assertEqual(S.ig_yazmalari(), [])
+
+    def test_gecici_hata_11de_biter(self):
+        # 10:50'de başlayan iş, Instagram hep geçici hata verirse 11:00'den sonra paylaşmaz.
+        S.davranis["publish"] = ["500"] * 50
+        r = self.calistir(saat="10:50")
+        self.assertTrue(r.startswith("dur:"), r)
+        self.assertEqual(S.medya, [])
+        self.assertLess(S.saat.t.time(), dt.time(11, 0), "son deneme 11:00'den sonra yapıldı")
+
+    def test_provada_saat_siniri_yok(self):
+        # Prova ve kontrol başka gün için de, öğleden sonra da çalışır (yalnız gerçek sabah paylaşımı 11:00'e bağlı).
+        self.assertEqual(self.calistir(saat="16:05", ayar="prova"), "tamam")
+        self.assertEqual(S.yayinlar(), [])
 
     # --- akşam hazırlığı ---
     def kap_yuklemeleri(self):
@@ -506,7 +523,7 @@ class PaylasimDenemesi(unittest.TestCase):
         self.assertIn("Paylaşılamadı", self.calistir(saat="08:20"))
         self.assertEqual(S.medya, [])
         S.istekler.clear()
-        self.assertEqual(self.calistir(saat="11:40"), "tamam")   # 11:40 yedek saati
+        self.assertEqual(self.calistir(saat="09:40"), "tamam")   # 09:40 nöbetçi (21 Ara'dan beri 11:00'den sonra paylaşım yok)
         self.assertEqual(self.kap_yuklemeleri(), [])
         self.assertEqual(len(S.medya), 1)
 
@@ -699,7 +716,7 @@ class PaylasimDenemesi(unittest.TestCase):
         # saat (12:05 → 18:30) D'yi yeniden paylaşmaz; 20:00 hazırlığı D+1'i kurar; D+1 09:00'da tek gönderi.
         D, D1 = BUGUN, BUGUN + dt.timedelta(days=1)
         self.elle_gonderi(D, "08:55")
-        self.assertEqual(self.calistir(saat="18:30", gun=D)[:5], "bitti")
+        self.assertIn("atlandı", self.calistir(saat="18:30", gun=D))   # 21 Ara'dan beri 11:00'den sonra paylaşmaz
         self.assertEqual(self.calistir(saat="20:00", asama="aksam", gun=D), "tamam")
         self.assertEqual(self.calistir(saat="08:15", gun=D1), "tamam")
         self.assertEqual(self.calistir(saat="09:05", gun=D1)[:5], "bitti")
@@ -742,7 +759,7 @@ class PaylasimDenemesi(unittest.TestCase):
         # da nöbetçi) o kabı hemen paylaşır. Bu yüzden dönüş günü prova D+1 tarihiyle yapılır (DONUS.md).
         self.assertEqual(self.calistir(saat="10:00", girdi="prova", ayar="kontrol"), "tamam")
         yazma = len(S.ig_yazmalari())
-        self.assertEqual(self.calistir(saat="12:05", ayar="yayin"), "tamam")
+        self.assertEqual(self.calistir(saat="10:30", ayar="yayin"), "tamam")   # 11:00'den önce yayına geçilirse
         self.assertEqual(self.yalniz_yayin(yazma), ["media_publish"])
         self.assertEqual(len(S.medya), 1)
 

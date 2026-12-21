@@ -52,7 +52,8 @@ GITHUB_API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 IST = dt.timezone(dt.timedelta(hours=3))    # Türkiye'de yaz saati yok
 SAAT_HEDEF = dt.time(9, 0)                  # paylaşım saati
 SAAT_ERKEN = dt.time(7, 30)                 # yayin bundan önce başlamaz
-SAAT_SON = dt.time(23, 0)                   # gün boyu dener; 23:00'ten sonra o günün menüsü artık paylaşılmaz
+# Rıdvan 21 Ara 2026: "o günkü paylaşım zaten öğlen saat 11 i geçtikten sonra gereksiz hale geliyor." (eskisi 23:00)
+SAAT_SON = dt.time(11, 0)                   # sabah paylaşımı 11:00'e kadar dener; sonra o günün gönderisi atlanır
 YASAK = (dt.time(8, 0), dt.time(9, 20))     # bu arada elle kontrol/prova yapılmaz (09:00 korunur)
 DENEME_SURESI = 290 * 60                    # bir çalıştırmada geçici hatada en çok 290 dk dener (GitHub işi en çok 6 saat)
 YAYINDA_SURESI = 15 * 60                    # kareler en çok 15 dk içinde Pages'te görünmeli
@@ -533,7 +534,8 @@ def hazirla():
         if etiket_var(tarih):
             raise Bitti("Bugünün gönderisi zaten paylaşılmış (kayıt etiketi var).")
         if an.time() >= SAAT_SON:
-            raise Dur(f"Saat {SAAT_SON:%H:%M}'ı geçti; bugünün menüsü paylaşılmadı. Elle bakılmalı.")
+            raise Dur(f"Saat {SAAT_SON:%H:%M}'ı geçti; bugünün gönderisi atlandı (bu saatten sonra paylaşılmaz). "
+                      "Menü sonraki takvime alınmalı.")
     elif etiket_var(tarih):
         bilgi("Not: bu tarihin kayıt etiketi var (paylaşılmış).")
 
@@ -788,6 +790,10 @@ def yayinla():
     d = json.loads(DURUM.read_text(encoding="utf-8"))
     tarih, kip, asama = dt.date.fromisoformat(d["tarih"]), d["kip"], d.get("asama", "sabah")
     son_zaman = zaman() + DENEME_SURESI
+    if asama == "sabah" and kip == "yayin":
+        # Geçici hatada yeniden deneme de 11:00'de biter (SAAT_SON): geç gönderi gereksiz.
+        kalan = (dt.datetime.combine(tarih, SAAT_SON, IST) - simdi()).total_seconds()
+        son_zaman = zaman() + max(0, min(DENEME_SURESI, kalan))
     if d.get("kap"):
         kap, n, videolu = d["kap"], None, d.get("video")
     else:
