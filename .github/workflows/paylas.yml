@@ -10,6 +10,7 @@
 #   sabah 08:15  akşamdan hazır kap 09:00'da paylaşılır; yoksa her şey sabah yapılır
 #   nöbetçi      09:10, 09:40, 11:40, 14:40, 17:40: paylaşım çıkmadıysa Google yeniden başlatır
 # İlk kare müzikli kapak videosudur (Rıdvan 18 Kas 12:54 "A"); video olmazsa resimli kapak (aşağıda "Kapak videosu").
+# Son kare de hareketli kapanış videosudur (Rıdvan 21 Ara 2026); video olmazsa resimli kapanış (aşağıda "Kapanış videosu").
 # "Kesintisiz paylaşım" (Rıdvan 13 Kas 20:43: "kur"). Paylaşıldıysa iş kayıt etiketini görüp hemen çıkar.
 # Kip: elle seçilmezse depo değişkeni PAYLASIM_KIPI (kontrol | prova | yayin; boşsa kontrol).
 # Gerçek paylaşım yalnız PAYLASIM_KIPI=yayin iken yapılır (Rıdvan'ın açık onayı).
@@ -147,12 +148,33 @@ jobs:
             exit 1
           fi
 
+      # Hareketli kapanış videosu (Rıdvan 21 Ara 2026: "sonu da hareketli olamaz mı?" · "kapanış 6 saniye çok kısa"):
+      # kaydırmalının son karesi (kapanış) de müzikli hareketli video olur. İlk karesi onaylı kapanışla aynı değilse,
+      # üretilemezse ya da Instagram kabul etmezse son kare resim kalır; gönderiyi engellemez (continue-on-error).
+      - name: Kapanış videosu
+        if: steps.araclar.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          TARIH: ${{ steps.hazirla.outputs.tarih }}
+        run: |
+          if python3 bot/uretim/kapak_video.py "bot/gunler/$TARIH" --kapanis --denetle \
+               --cikti "$RUNNER_TEMP/kapak/kapanis.mp4" > "$RUNNER_TEMP/kapanis-gunluk.txt" 2>&1; then
+            ls -l "$RUNNER_TEMP/kapak/kapanis.mp4" | awk '{print "Kapanış videosu: " int($5/1024) " KB"}'
+            grep -o "PSNR [0-9.]* dB" "$RUNNER_TEMP/kapanis-gunluk.txt" || true
+          else
+            grep -o "PSNR [0-9.]* dB" "$RUNNER_TEMP/kapanis-gunluk.txt" || true
+            echo "::warning::Kapanış videosu üretilemedi; gönderi resimli kapanışla çıkacak (ayrıntı açık günlüğe yazılmaz)."
+            exit 1
+          fi
+
       - name: Instagram (hazırlık, prova ya da paylaşım)
         if: steps.hazirla.outputs.yayina_hazir == 'evet'
         timeout-minutes: 330
         env:
           SAYFA_ADRESI: ${{ steps.dagit.outputs.page_url }}
           KAPAK_VIDEO: ${{ runner.temp }}/kapak/kapak.mp4
+          KAPANIS_VIDEO: ${{ runner.temp }}/kapak/kapanis.mp4
         run: python3 paylas/paylas.py yayinla
 
   stok:
