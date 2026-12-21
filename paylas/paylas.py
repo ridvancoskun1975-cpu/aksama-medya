@@ -58,9 +58,10 @@ YASAK = (dt.time(8, 0), dt.time(9, 20))     # bu arada elle kontrol/prova yapıl
 DENEME_SURESI = 290 * 60                    # bir çalıştırmada geçici hatada en çok 290 dk dener (GitHub işi en çok 6 saat)
 YAYINDA_SURESI = 15 * 60                    # kareler en çok 15 dk içinde Pages'te görünmeli
 STOK_BAKIS = 14                             # stok için bakılan gün sayısı
-# Rıdvan 21 Ara 2026 13:55 (otomatiğe dönüş şartı): "Gönderi şimdiki onaylı karelerle çıkar: resimli kapak, müziksiz.
-# Hareketli kapak henüz günlere işlenmedi." Hareketli kapak günlere işlenip Rıdvan açınca True yapılır.
-KAPAK_VIDEOSU = False                       # False: kapak videosu kullanılmaz (kapatma anahtarı)
+# Rıdvan 21 Ara 2026 16:3x: "hareketli paylaşımlar ne zaman başlayacak. ? müzik şart" · "yarın müzikli paylaşımı görmek
+# istiyorum" (13:55'teki "resimli kapak, müziksiz" şartının yerine). İlk sayfa müzikli hareketli kapak; video olmazsa
+# gönderi resimli kapakla yine çıkar.
+KAPAK_VIDEOSU = True                        # False: kapak videosu kullanılmaz (kapatma anahtarı)
 VIDEO_SURESI = 15 * 60                      # kapak videosu en çok 15 dk uğraştırır; sonra resimli kapakla devam
 VIDEO_EN_COK = 100 * 1024 * 1024
 RUPLOAD = os.environ.get("RUPLOAD_ADRESI", "https://rupload.facebook.com/ig-api-upload")
