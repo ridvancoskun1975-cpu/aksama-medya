@@ -18,6 +18,9 @@ Müzikli kapak videosu (Rıdvan 18 Kas 11:48: "Kaydırmalı ileti sesli müzikli
 Video varsa ve bu günün onaylı içeriğine aitse kaydırmalının ilk karesi olur; Instagram'a doğrudan yüklenir (müzik
 lisansı yalnız Meta ürünleri; Pages'e konmaz). Video yoksa, uygun değilse ya da Instagram kabul etmezse gönderi
 resimli kapakla çıkar: video hiçbir zaman gönderiyi engellemez. Kapatma: KAPAK_VIDEOSU = False.
+Kapanış videosu (Rıdvan 21 Ara 2026: "sonu da hareketli olamaz mı?" · "kapanış 6 saniye çok kısa"): aynı yolla son kare
+(kapanış) de hareketli, müzikli video olur (KAPANIS_VIDEO; kapak_video.py --kapanis --denetle). Aynı denetimler; yoksa,
+uygun değilse ya da Instagram kabul etmezse son kare resim kalır. KAPAK_VIDEOSU = False ikisini birden kapatır.
 
 Kipler:
   kontrol  yalnız denetim (Instagram'a yazmaz, Pages'e yüklemez)
@@ -62,7 +65,7 @@ STOK_BAKIS = 14                             # stok için bakılan gün sayısı
 # istiyorum" (13:55'teki "resimli kapak, müziksiz" şartının yerine). İlk sayfa müzikli hareketli kapak; video olmazsa
 # gönderi resimli kapakla yine çıkar.
 KAPAK_VIDEOSU = True                        # False: kapak videosu kullanılmaz (kapatma anahtarı)
-VIDEO_SURESI = 15 * 60                      # kapak videosu en çok 15 dk uğraştırır; sonra resimli kapakla devam
+VIDEO_SURESI = 15 * 60                      # her video (kapak, kapanış) en çok 15 dk uğraştırır; sonra resimle devam
 VIDEO_EN_COK = 100 * 1024 * 1024
 RUPLOAD = os.environ.get("RUPLOAD_ADRESI", "https://rupload.facebook.com/ig-api-upload")
 
@@ -583,7 +586,8 @@ def hazirla():
         kayit = kap_oku(tarih)
         if kayit and kayit.get("ozet") == p["ozet"] and kap_hazir_mi(kayit.get("kap", "")):
             bilgi("Akşamdan hazırlanmış gönderi bulundu ve hazır; kareler yeniden yüklenmeyecek.")
-            DURUM.write_text(json.dumps({**durum, "kap": kayit["kap"], "video": kayit.get("video")}, ensure_ascii=False),
+            DURUM.write_text(json.dumps({**durum, "kap": kayit["kap"], "video": kayit.get("video"),
+                                         "kapanis_video": kayit.get("kapanis_video")}, ensure_ascii=False),
                              encoding="utf-8")
             cikti("pages_gerek", "hayir")
             cikti("yayina_hazir", "evet")
@@ -680,31 +684,44 @@ def paylas_dayanikli(kap, tarih, ilk, son_zaman):
             return {"id": var, "_onceden": True}
 
 
-# ---------- Kapak videosu (Rıdvan 18 Kas 11:48, 12:54) ----------
-def kapak_videosu(d):
-    """Paylaşıma uygun kapak videosu (yol) ya da None. İş akışı videoyu KAPAK_VIDEO yoluna, yan bilgiyi .json'a yazar."""
+# ---------- Kapak ve kapanış videosu (Rıdvan 18 Kas 11:48, 12:54; 21 Ara 2026 "sonu da hareketli olamaz mı?") ----------
+def _video(d, ortam, ad):
+    """Paylaşıma uygun video (yol) ya da None. İş akışı videoyu `ortam` ortam değişkenindeki yola (KAPAK_VIDEO ya da
+    KAPANIS_VIDEO), yan bilgiyi aynı adlı .json'a yazar. ad: "Kapak" ya da "Kapanış" (uyarılarda). KAPAK_VIDEOSU
+    anahtarı ikisini birden yönetir."""
     if not KAPAK_VIDEOSU:
         return None
-    yol = (os.environ.get("KAPAK_VIDEO") or "").strip()
+    yol = (os.environ.get(ortam) or "").strip()
     if not yol:
         return None
+    yedek = {"Kapak": "resimli kapakla", "Kapanış": "resimli kapanışla"}.get(ad, "resimle")
     v = pathlib.Path(yol)
     try:
         if not v.is_file():
-            uyari("Kapak videosu üretilmemiş; gönderi resimli kapakla hazırlanıyor.")
+            uyari(f"{ad} videosu üretilmemiş; gönderi {yedek} hazırlanıyor.")
             return None
         b = json.loads(v.with_suffix(".json").read_text(encoding="utf-8"))
         boyut = v.stat().st_size
     except (OSError, ValueError) as e:
-        uyari(f"Kapak videosunun yan bilgisi okunamadı ({str(e)[:80]}); gönderi resimli kapakla hazırlanıyor.")
+        uyari(f"{ad} videosunun yan bilgisi okunamadı ({str(e)[:80]}); gönderi {yedek} hazırlanıyor.")
         return None
-    if not b.get("uygun") or b.get("ozet") != d.get("ozet"):
-        uyari("Kapak videosu bu günün onaylı içeriğine ait değil; gönderi resimli kapakla hazırlanıyor.")
+    if not isinstance(b, dict) or not b.get("uygun") or b.get("ozet") != d.get("ozet"):
+        uyari(f"{ad} videosu bu günün onaylı içeriğine ait değil; gönderi {yedek} hazırlanıyor.")
         return None
     if not 0 < boyut <= VIDEO_EN_COK:
-        uyari("Kapak videosunun boyutu uygun değil; gönderi resimli kapakla hazırlanıyor.")
+        uyari(f"{ad} videosunun boyutu uygun değil; gönderi {yedek} hazırlanıyor.")
         return None
     return v
+
+
+def kapak_videosu(d):
+    """Kaydırmalının ilk karesi için müzikli kapak videosu (yol) ya da None (KAPAK_VIDEO)."""
+    return _video(d, "KAPAK_VIDEO", "Kapak")
+
+
+def kapanis_videosu(d):
+    """Kaydırmalının son karesi için hareketli kapanış videosu (yol) ya da None (KAPANIS_VIDEO)."""
+    return _video(d, "KAPANIS_VIDEO", "Kapanış")
 
 
 def video_yukle(kap, uri, video):
@@ -730,8 +747,9 @@ def video_yukle(kap, uri, video):
         raise GraphHatasi(None, {"error": {"message": "video yüklemesi kabul edilmedi", "is_transient": True}})
 
 
-def video_kabi(video, son_zaman):
-    """Kaydırmalının ilk karesi için video kabı: kurulur, video yüklenir, Instagram işleyene kadar beklenir."""
+def video_kabi(video, son_zaman, ad="kapak videosu"):
+    """Kaydırmalının ilk (kapak) ya da son (kapanış) karesi için video kabı: kurulur, video yüklenir, Instagram işleyene
+    kadar beklenir. ad: günlükte ve hata iletilerinde geçen ad ("kapak videosu" / "kapanış videosu")."""
     prm = {"media_type": "VIDEO", "is_carousel_item": "true", "upload_type": "resumable"}
 
     def kur_ve_yukle():
@@ -740,22 +758,23 @@ def video_kabi(video, son_zaman):
         video_yukle(r["id"], r.get("uri"), video)
         return r["id"]
 
-    kap = dayanikli("kapak videosu", kur_ve_yukle, son_zaman)
+    kap = dayanikli(ad, kur_ve_yukle, son_zaman)
     while True:
-        s = dayanikli("kapak videosu durumu", lambda: graph("GET", kap, {"fields": "status_code,status"}), son_zaman)
+        s = dayanikli(f"{ad} durumu", lambda: graph("GET", kap, {"fields": "status_code,status"}), son_zaman)
         kod = s.get("status_code")
         if kod == "FINISHED":
             return kap
         if kod in ("ERROR", "EXPIRED"):
-            raise Dur(f"Instagram kapak videosunu kabul etmedi ({kod}): {s.get('status', '')}")
+            raise Dur(f"Instagram {ad}nu kabul etmedi ({kod}): {s.get('status', '')}")
         if zaman() + 10 > son_zaman:
-            raise Dur("Kapak videosu süresinde işlenmedi.")
+            raise Dur(f"{ad[:1].upper()}{ad[1:]} süresinde işlenmedi.")
         uyu(10)
 
 
 def kap_kur(d, son_zaman):
-    """Kareleri Pages'ten Instagram'a yükler, gönderi kabını kurar. Kapak videosu uygunsa ilk kare odur.
-    Döner: (kap, kare sayısı, kapak videolu mu)."""
+    """Kareleri Pages'ten Instagram'a yükler, gönderi kabını kurar. Kapak videosu uygunsa ilk kare, kapanış videosu
+    uygunsa son kare odur (sıra: [kapak videosu] + resimler + [kapanış videosu]).
+    Döner: (kap, kare sayısı, kapak videolu mu, kapanış videolu mu)."""
     taban = (os.environ.get("SAYFA_ADRESI") or "").rstrip("/")
     if not taban:
         raise Dur("Pages adresi yok (deploy-pages çıktısı).")
@@ -773,9 +792,23 @@ def kap_kur(d, son_zaman):
         except Exception as e:            # video hiçbir zaman gönderiyi engellemez
             uyari(f"Kapak videosu kullanılamadı ({str(e)[:160]}); gönderi resimli kapakla hazırlanıyor.")
     videolu = bool(cocuklar)
+    # Kapanış videosu (Rıdvan 21 Ara 2026: "sonu da hareketli olamaz mı?" · "kapanış 6 saniye çok kısa"): son kare
+    # (kapanış) yerine hareketli, müzikli video. Olmazsa son kare eskisi gibi resim.
+    son_video = None
+    kapanis = kapanis_videosu(d) if resimler else None
+    if kapanis:
+        try:
+            son_video = video_kabi(kapanis, min(son_zaman, zaman() + VIDEO_SURESI), ad="kapanış videosu")
+            resimler = resimler[:-1]      # son kare (kapanış) ve onun alt metni yerine video
+            bilgi(f"Kapanış videosu hazır ({kapanis.stat().st_size // 1024} KB, hareketli).")
+        except Exception as e:            # video hiçbir zaman gönderiyi engellemez
+            uyari(f"Kapanış videosu kullanılamadı ({str(e)[:160]}); gönderi resimli kapanışla hazırlanıyor.")
+    kapanis_videolu = son_video is not None
     for adres, a in resimler:
         prm = {"image_url": adres, "is_carousel_item": "true", "alt_text": a}
         cocuklar.append(dayanikli("kare kabı", lambda prm=prm: graph("POST", f"{IG_ID}/media", prm)["id"], son_zaman))
+    if son_video:
+        cocuklar.append(son_video)        # kapanış videosu en sonda
     hazir_bekle(cocuklar, son_zaman)
     prm = {"media_type": "CAROUSEL", "children": ",".join(cocuklar), "caption": d["aciklama"]}
     if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
@@ -783,8 +816,8 @@ def kap_kur(d, son_zaman):
     kap = dayanikli("gönderi kabı", lambda: graph("POST", f"{IG_ID}/media", prm)["id"], son_zaman)
     hazir_bekle([kap], son_zaman)
     bilgi(f"Instagram kapları hazır: {len(cocuklar)} kare + gönderi" + (" (YZ etiketi açık)" if "is_ai_generated" in prm else "")
-          + (" · ilk kare müzikli video" if videolu else ""))
-    return kap, len(cocuklar), videolu
+          + (" · ilk kare müzikli video" if videolu else "") + (" · son kare hareketli video" if kapanis_videolu else ""))
+    return kap, len(cocuklar), videolu, kapanis_videolu
 
 
 def yayinla():
@@ -796,13 +829,15 @@ def yayinla():
         kalan = (dt.datetime.combine(tarih, SAAT_SON, IST) - simdi()).total_seconds()
         son_zaman = zaman() + max(0, min(DENEME_SURESI, kalan))
     if d.get("kap"):
-        kap, n, videolu = d["kap"], None, d.get("video")
+        kap, n, videolu, kapanis_videolu = d["kap"], None, d.get("video"), d.get("kapanis_video")
     else:
-        kap, n, videolu = kap_kur(d, son_zaman)
-        if not kap_yaz(tarih, {"kap": kap, "ozet": d["ozet"], "video": videolu,
+        kap, n, videolu, kapanis_videolu = kap_kur(d, son_zaman)
+        if not kap_yaz(tarih, {"kap": kap, "ozet": d["ozet"], "video": videolu, "kapanis_video": kapanis_videolu,
                                "zaman": simdi().isoformat(timespec="minutes")}):
             uyari("Hazırlık kaydı yazılamadı; sonraki çalıştırma gönderiyi yeniden hazırlar.")
     kapak = " Kapak: müzikli video." if videolu else (" Kapak: resim." if videolu is not None else "")
+    if kapanis_videolu:
+        kapak += " Kapanış: hareketli video."
 
     if asama == "aksam":
         ozet(f"Akşam hazırlığı tamam: {tarih} gönderisi Instagram'a yüklendi ({n} kare), **paylaşılmadı**. "
