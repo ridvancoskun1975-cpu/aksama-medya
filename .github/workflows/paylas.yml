@@ -89,9 +89,26 @@ jobs:
           path: _site
           retention-days: 1
 
+      # Yeniden deneme (Rıdvan 21 Ara 2026 17:1x: "evet"): GitHub bazen yeni yüklenen eseri hemen göremiyor
+      # ("No artifacts named github-pages were found"; 21 Ara'da 5 denemenin 2'si). İlk deneme düşerse 30 sn beklenir,
+      # aynı eserle bir kez daha denenir. Eser yeniden yüklenmez (iki eser olursa deploy-pages yine düşer).
       - name: Pages'e çıkar
         id: dagit
         if: steps.hazirla.outputs.pages_gerek == 'evet'
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: actions/deploy-pages@v5
+
+      - name: Pages'e çıkar (30 sn bekleme)
+        if: steps.hazirla.outputs.pages_gerek == 'evet' && steps.dagit.outcome == 'failure'
+        timeout-minutes: 2
+        run: |
+          echo "::warning::Pages'e çıkarılamadı (GitHub'ın geçici hatası olabilir); 30 sn sonra bir kez daha deneniyor."
+          sleep 30
+
+      - name: Pages'e çıkar (ikinci deneme)
+        id: dagit2
+        if: steps.hazirla.outputs.pages_gerek == 'evet' && steps.dagit.outcome == 'failure'
         timeout-minutes: 15
         uses: actions/deploy-pages@v5
 
@@ -172,7 +189,7 @@ jobs:
         if: steps.hazirla.outputs.yayina_hazir == 'evet'
         timeout-minutes: 330
         env:
-          SAYFA_ADRESI: ${{ steps.dagit.outputs.page_url }}
+          SAYFA_ADRESI: ${{ steps.dagit.outputs.page_url || steps.dagit2.outputs.page_url }}
           KAPAK_VIDEO: ${{ runner.temp }}/kapak/kapak.mp4
           KAPANIS_VIDEO: ${{ runner.temp }}/kapak/kapanis.mp4
         run: python3 paylas/paylas.py yayinla
