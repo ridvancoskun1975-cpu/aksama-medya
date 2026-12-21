@@ -229,11 +229,17 @@ class PaylasimDenemesi(unittest.TestCase):
         self.etiketler = set()
         self.kap_kayit = {}
         os.environ.pop("KAPAK_VIDEO", None)
+        os.environ.pop("KAPANIS_VIDEO", None)
         paylas.KAPAK_VIDEOSU = True
         paylas.etiket_var = lambda t: paylas.etiket_adi(t) in self.etiketler
         paylas.etiket_koy = lambda t, m: self.etiketler.add(paylas.etiket_adi(t)) or True
         paylas.kap_oku = lambda t: self.kap_kayit.get(t.isoformat())
         paylas.kap_yaz = lambda t, k: self.kap_kayit.__setitem__(t.isoformat(), k) or True
+
+    def tearDown(self):
+        os.environ.pop("KAPAK_VIDEO", None)
+        os.environ.pop("KAPANIS_VIDEO", None)
+        paylas.KAPAK_VIDEOSU = True
 
     def calistir(self, saat="08:20", girdi="otomatik", ayar="yayin", tarih="", yz="", asama="sabah", gun=BUGUN):
         h, m = map(int, saat.split(":"))
@@ -650,6 +656,155 @@ class PaylasimDenemesi(unittest.TestCase):
         yeni = S.ig_yazmalari()[yazma:]
         self.assertEqual([i[1].rsplit("/", 1)[-1] for i in yeni], ["media_publish"])   # yalnız paylaşım
         self.assertIn("müzikli video", self.gunluk)
+
+    # --- kapanış videosu (Rıdvan 21 Ara 2026: "sonu da hareketli olamaz mı?" · "kapanış 6 saniye çok kısa") ---
+    def kapanis_video_kur(self, tarih=BUGUN, ozet=None, uygun=True, bayt=4096):
+        v = GECICI / "runner" / "kapak" / "kapanis.mp4"
+        v.parent.mkdir(parents=True, exist_ok=True)
+        v.write_bytes(b"\x01" * bayt)
+        oz = ozet or json.loads((S.gunler / tarih.isoformat() / "paylasim.json").read_text(encoding="utf-8"))["ozet"]
+        v.with_suffix(".json").write_text(json.dumps({"uygun": uygun, "ozet": oz, "psnr": 44.0, "muzik": "Cotton Sky"}),
+                                          encoding="utf-8")
+        os.environ["KAPANIS_VIDEO"] = str(v)
+        return v
+
+    def videolar(self):
+        return [i for i in S.ig_yazmalari() if i[2].get("media_type") == "VIDEO"]
+
+    def test_kapanis_videosu_son_kare_olur(self):
+        self.kapanis_video_kur(bayt=6000)
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual(len(cocuklar), 8)                                   # 7 resim + video
+        self.assertEqual(S.kaplar[cocuklar[-1]]["media_type"], "VIDEO")
+        self.assertEqual(S.kaplar[cocuklar[-1]]["upload_type"], "resumable")
+        self.assertTrue(all("image_url" in S.kaplar[c] for c in cocuklar[:-1]))
+        self.assertTrue(S.kaplar[cocuklar[0]]["image_url"].endswith("/01.jpg"))          # kapak resim kaldı
+        self.assertTrue(all(not S.kaplar[c]["image_url"].endswith("/08.jpg") for c in cocuklar[:-1]))
+        self.assertEqual(S.yuklemeler, [(cocuklar[-1], 6000, "6000")])       # doğrudan yükleme, tek kez
+        kayit = self.kap_kayit[BUGUN.isoformat()]
+        self.assertFalse(kayit["video"])
+        self.assertTrue(kayit["kapanis_video"])
+        self.assertIn("son kare hareketli video", self.gunluk)
+        self.assertIn("Kapanış: hareketli video.", self.gunluk)
+        self.assertIn("Kapak: resim.", self.gunluk)
+
+    def test_kapak_ve_kapanis_videosu_birlikte(self):
+        gun_kur(BUGUN, alt=[f"alt {i}" for i in range(8)])
+        self.video_kur(bayt=5000)
+        self.kapanis_video_kur(bayt=6000)
+        self.assertEqual(self.calistir(saat="08:20"), "tamam")              # gerçek paylaşım yolu (sahte sunucu)
+        self.assertEqual(len(S.yayinlar()), 1)
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual(len(cocuklar), 8)                                   # video + 6 resim + video
+        self.assertEqual(S.kaplar[cocuklar[0]]["media_type"], "VIDEO")
+        self.assertEqual(S.kaplar[cocuklar[-1]]["media_type"], "VIDEO")
+        orta = [S.kaplar[c] for c in cocuklar[1:-1]]
+        self.assertEqual([k["image_url"].rsplit("/", 1)[-1] for k in orta], [f"{i:02d}.jpg" for i in range(2, 8)])
+        self.assertEqual([k["alt_text"] for k in orta], [f"alt {i}" for i in range(1, 7)])
+        self.assertEqual(S.yuklemeler, [(cocuklar[0], 5000, "5000"), (cocuklar[-1], 6000, "6000")])
+        kayit = self.kap_kayit[BUGUN.isoformat()]
+        self.assertTrue(kayit["video"])
+        self.assertTrue(kayit["kapanis_video"])
+        self.assertIn("Kapak: müzikli video. Kapanış: hareketli video.", self.gunluk)
+        self.assertIn("ilk kare müzikli video · son kare hareketli video", self.gunluk)
+
+    def test_kapanis_videosu_yuklenemezse_son_kare_resim(self):
+        self.kapanis_video_kur()
+        S.davranis["rupload"] = ["100"]                                       # kalıcı hata
+        self.assertEqual(self.calistir(saat="08:20"), "tamam")              # gönderi yine çıkar
+        self.assertEqual(len(S.yayinlar()), 1)
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual(len(cocuklar), 8)
+        self.assertTrue(all("image_url" in S.kaplar[c] for c in cocuklar))
+        self.assertTrue(S.kaplar[cocuklar[-1]]["image_url"].endswith("/08.jpg"))
+        self.assertFalse(self.kap_kayit[BUGUN.isoformat()]["kapanis_video"])
+        self.assertIn("Kapanış videosu kullanılamadı", self.gunluk)
+        self.assertIn("resimli kapanışla", self.gunluk)
+        self.assertNotIn("Kapanış: hareketli video.", self.gunluk)
+
+    def test_kapak_tamam_kapanis_islenmezse_son_kare_resim(self):
+        self.video_kur()
+        self.kapanis_video_kur()
+        S.davranis["video"] = [None, "ERROR"]                                 # kapak işlenir, kapanış işlenmez
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual(len(cocuklar), 8)                                   # video + 7 resim
+        self.assertEqual(S.kaplar[cocuklar[0]]["media_type"], "VIDEO")
+        self.assertTrue(all("image_url" in S.kaplar[c] for c in cocuklar[1:]))
+        self.assertTrue(S.kaplar[cocuklar[-1]]["image_url"].endswith("/08.jpg"))
+        self.assertIn("kapanış videosunu kabul etmedi", self.gunluk)
+        kayit = self.kap_kayit[BUGUN.isoformat()]
+        self.assertTrue(kayit["video"])
+        self.assertFalse(kayit["kapanis_video"])
+
+    def test_kapanis_videosu_bitmezse_suresinde_birakir(self):
+        self.kapanis_video_kur()
+        S.davranis["video"] = ["IN_PROGRESS"]
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        self.assertTrue(all("image_url" in S.kaplar[c] for c in self.kaydirmali()["children"].split(",")))
+        self.assertLessEqual(S.saat.mono - 1000.0, paylas.VIDEO_SURESI + 120)
+        self.assertIn("Kapanış videosu süresinde işlenmedi", self.gunluk)
+
+    def test_kapanis_videosu_ozet_tutmazsa_kullanilmaz(self):
+        self.kapanis_video_kur(ozet="baska")
+        self.calistir(saat="20:00", ayar="prova")
+        self.assertEqual(self.videolar(), [])
+        self.assertEqual(S.yuklemeler, [])
+        self.assertEqual(len(self.kaydirmali()["children"].split(",")), 8)
+        self.assertIn("Kapanış videosu bu günün onaylı içeriğine ait değil", self.gunluk)
+
+    def test_uygun_olmayan_kapanis_videosu_kullanilmaz(self):
+        self.kapanis_video_kur(uygun=False)
+        self.calistir(saat="20:00", ayar="prova")
+        self.assertEqual(self.videolar(), [])
+        self.assertEqual(len(self.kaydirmali()["children"].split(",")), 8)
+
+    def test_kapanis_videosu_yoksa_resimli(self):
+        os.environ["KAPANIS_VIDEO"] = str(GECICI / "runner" / "yok" / "kapanis.mp4")
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        self.assertEqual(len(self.kaydirmali()["children"].split(",")), 8)
+        self.assertIn("Kapanış videosu üretilmemiş", self.gunluk)
+
+    def test_kapatma_anahtari_kapanisi_da_kapatir(self):
+        self.video_kur()
+        self.kapanis_video_kur()
+        paylas.KAPAK_VIDEOSU = False
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        self.assertEqual(self.videolar(), [])
+        self.assertEqual(S.yuklemeler, [])
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual(len(cocuklar), 8)
+        self.assertTrue(all("image_url" in S.kaplar[c] for c in cocuklar))
+
+    def test_kapanis_videosu_alt_metinleri_kaydirir(self):
+        gun_kur(BUGUN, alt=[f"alt {i}" for i in range(8)])
+        self.kapanis_video_kur()
+        self.calistir(saat="20:00", ayar="prova")
+        resimler = [i[2] for i in S.ig_yazmalari() if i[2].get("is_carousel_item") and "image_url" in i[2]]
+        self.assertEqual([k["alt_text"] for k in resimler], [f"alt {i}" for i in range(7)])   # son resmin alt metni düşer
+
+    def test_iki_kareli_gunde_iki_video(self):
+        gun_kur(BUGUN, kare=2)
+        self.video_kur()
+        self.kapanis_video_kur()
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual([S.kaplar[c]["media_type"] for c in cocuklar], ["VIDEO", "VIDEO"])
+        self.assertEqual(len(S.yuklemeler), 2)
+
+    def test_aksam_kapanis_videolu_sabah_ayni_kabi_paylasir(self):
+        yarin = BUGUN + dt.timedelta(days=1)
+        self.video_kur(tarih=yarin)
+        self.kapanis_video_kur(tarih=yarin)
+        self.calistir(saat="20:00", asama="aksam")
+        self.assertTrue(self.kap_kayit[yarin.isoformat()]["kapanis_video"])
+        os.environ.pop("KAPAK_VIDEO")
+        os.environ.pop("KAPANIS_VIDEO")
+        yazma = len(S.ig_yazmalari())
+        self.assertEqual(self.calistir(saat="08:15", gun=yarin), "tamam")
+        self.assertEqual(self.yalniz_yayin(yazma), ["media_publish"])        # yalnız paylaşım
+        self.assertIn("Kapanış: hareketli video.", self.gunluk)
 
     # --- otomatiğe dönüş: uzun aradan sonra (DONUS.md; yalnız sahte sunucu) ---
     def elle_gonderi(self, gun, saat, ilk_satir=None, tur="CAROUSEL_ALBUM"):
