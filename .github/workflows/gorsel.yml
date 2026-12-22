@@ -1,0 +1,73 @@
+# Yemek görseli üretimi (Rıdvan 23 Ara 2026 00:0x: "her seferinde bunu yapmak istemiyorum"; "Evet 1 A").
+# aksama-bot'un verilen dalında görseli olmayan tarifler için Gemini ile (ücretli) görsel üretir. Yalnız elle başlatılır,
+# saati yoktur; her çalıştırmadan önce Rıdvan'ın onayı gerekir. Instagram'a, Pages'e ve depolara hiçbir şey yazmaz:
+# görseller 1 günlük esere konur, Claude indirip tarifle karşılaştırır ve aksama-bot'a kendisi ekler.
+# Anahtar: GEMINI_API_KEY gizli değişkeni (bir kez konur). Açık depo: günlüğe ve dosya adına yemek adı yazılmaz.
+name: Görsel üretimi
+run-name: "Görsel üretimi · en çok ${{ inputs.en_cok }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      dal:
+        description: "aksama-bot dalı"
+        type: string
+        default: main
+      en_cok:
+        description: "Bu çalıştırmada en çok kaç görsel (tavan 40)"
+        type: string
+        default: "30"
+
+permissions: {}
+
+concurrency:
+  group: gorsel
+  cancel-in-progress: false
+
+jobs:
+  gorsel:
+    name: Görsel üretimi
+    if: github.repository == 'ridvancoskun1975-cpu/aksama-medya'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Tarifler ve üretici (aksama-bot, yalnız okuma)
+        uses: actions/checkout@v7
+        with:
+          repository: ridvancoskun1975-cpu/aksama-bot
+          ref: ${{ inputs.dal }}
+          token: ${{ secrets.BOT_OKUMA }}
+          path: bot
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            uretim
+            araclar
+            tarifler
+            gorseller
+
+      - name: Pillow
+        run: python3 -m pip install --quiet --break-system-packages pillow
+
+      - name: Üret
+        timeout-minutes: 30
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EN_COK: ${{ inputs.en_cok }}
+        run: python3 paylas/gorsel_uret.py bot cikti
+
+      - name: Esere koy (1 gün)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gorseller
+          path: cikti
+          retention-days: 1
+          if-no-files-found: ignore

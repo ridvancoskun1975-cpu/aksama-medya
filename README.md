@@ -38,10 +38,17 @@ Elle başlatırken "zaman" seçilebilir: `sabah` (paylaşım) ya da `aksam` (yar
 |---|---|---|
 | `IG_TOKEN` | Secret | Meta "Aksama Ne Var" uygulamasının @aksama.ne.var anahtarı |
 | `BOT_OKUMA` | Secret | İnce GitHub anahtarı: yalnız `aksama-bot`, yalnız Contents: Read-only |
+| `GEMINI_API_KEY` | Secret | AI Studio "aksamanevar" anahtarı; yalnız görsel üretimi işi kullanır. Bir kez konur, sohbete yazılmaz |
 | `PAYLASIM_KIPI` | Variable | `kontrol` / `prova` / `yayin` (gerçek paylaşım Rıdvan'ın onayıyla açılır) |
 | `YZ_ETIKETI` | Variable | Boş ya da `hayir`: Meta "AI info" etiketi yok (Rıdvan 13 Kas 20:56); `evet`: etiket konur. YZ açıklaması her durumda açıklamanın son satırında: "Görseller temsilidir, yapay zekâ ile hazırlanmıştır." Bu satır yoksa paylaşılmaz |
 | Pages | Ayar | Settings → Pages → Source: GitHub Actions |
 
+## Görsel üretimi
+
+`gorsel.yml` ve `paylas/gorsel_uret.py`: `aksama-bot`'un verilen dalında görseli olmayan tarifler için Gemini ile görsel üretir (ücretli; her çalıştırmadan önce Rıdvan'ın onayı). Elle başlatılır, saati yoktur, 08:00–09:20 arasında çalışmaz, bir seferde en çok 40 görsel. Instagram'a ve depolara yazmaz; görseller 1 günlük esere (`gorseller`) konur. Dosya adı tarif adının özetidir (`gorsel_uret.kod`), yemek adı günlüğe yazılmaz.
+
 ## Deneme
+
+`python3 paylas/test_gorsel_uret.py` — görsel üretimi, sahte Gemini ile (ücret yok).
 
 `python3 paylas/test_paylas.py -v` — sahte Instagram, sahte GitHub ve sahte saatle 41 durum (akşam hazırlığı ve YZ satırı dâhil) (Pillow gerekir). Gerçek hesaba bir şey gitmez. Öbürleri: `paylas/test_reel.py`, `paylas/test_hikaye.py`, `paylas/test_ek.py` (dosya dosya çalıştırılır).
