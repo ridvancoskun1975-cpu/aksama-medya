@@ -61,6 +61,7 @@ YASAK = (dt.time(8, 0), dt.time(9, 20))     # bu arada elle kontrol/prova yapıl
 DENEME_SURESI = 290 * 60                    # bir çalıştırmada geçici hatada en çok 290 dk dener (GitHub işi en çok 6 saat)
 YAYINDA_SURESI = 15 * 60                    # kareler en çok 15 dk içinde Pages'te görünmeli
 STOK_BAKIS = 14                             # stok için bakılan gün sayısı
+STOK_UYARI = 10                             # bu sayının altında stok uyarısı (hedef 14 gün)
 # Rıdvan 21 Ara 2026 16:3x: "hareketli paylaşımlar ne zaman başlayacak. ? müzik şart" · "yarın müzikli paylaşımı görmek
 # istiyorum" (13:55'teki "resimli kapak, müziksiz" şartının yerine). İlk sayfa müzikli hareketli kapak; video olmazsa
 # gönderi resimli kapakla yine çıkar.
@@ -552,8 +553,8 @@ def hazirla():
         stok = stok_say(bugun)
         cikti("stok", stok)
         bilgi(f"Hazır stok (bugün dâhil, onaylı): {stok} gün")
-        if stok < 3:
-            uyari(f"Hazır stok {stok} gün; 3'ün altında.")
+        if stok < STOK_UYARI:      # Rıdvan 21 Ara 2026 16:0x "önerilerini kabul ediyorum": hedef 14 gün, 10'un altında uyarı
+            uyari(f"Hazır stok {stok} gün; {STOK_UYARI}'un altında.")
     except Dur as e:
         uyari(f"Stok sayılamadı: {e}")
 
