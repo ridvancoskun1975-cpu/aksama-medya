@@ -114,6 +114,9 @@ class Isleyici(http.server.BaseHTTPRequestHandler):
                 return self.hata(400, 100, mesaj="Invalid upload")
             if d == "500":
                 return self.hata(500, 2, gecici=True)
+            if d == "islenemedi":             # 23 Ara 2026 20:03'te gelen gerçek cevap (Graph hata kodu yok)
+                return self.cevap(400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError",
+                                                       "message": "Request processing failed"}})
             S.yuklemeler.append((u.path.rsplit("/", 1)[-1], len(govde), self.headers.get("file_size")))
             return self.cevap(200, {"success": True})
         q = dict(urllib.parse.parse_qsl(self.rfile.read(uzunluk).decode()))
@@ -606,6 +609,28 @@ class PaylasimDenemesi(unittest.TestCase):
         cocuklar = self.kaydirmali()["children"].split(",")
         self.assertEqual(S.kaplar[cocuklar[0]]["media_type"], "VIDEO")
         self.assertEqual(len(S.yuklemeler), 1)
+
+    def test_kapak_videosu_yukleme_islenemezse_yeni_kapla_yeniden(self):
+        # 24 Ara 2026: yükleme bir kez reddedildi, yeniden denenmediği için gönderi resimli kapakla çıktı.
+        self.video_kur(bayt=5000)
+        S.davranis["rupload"] = ["islenemedi", "islenemedi"]
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual(S.kaplar[cocuklar[0]]["media_type"], "VIDEO")
+        self.assertEqual(S.yuklemeler, [(cocuklar[0], 5000, "5000")])        # üçüncü (yeni) kaba, tek kez
+        self.assertEqual(len([i for i in S.ig_yazmalari() if i[2].get("media_type") == "VIDEO"]), 3)
+        self.assertTrue(self.kap_kayit[BUGUN.isoformat()]["video"])
+
+    def test_kapak_videosu_yukleme_hep_islenemezse_resimli(self):
+        self.video_kur()
+        S.davranis["rupload"] = ["islenemedi"] * 50
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        cocuklar = self.kaydirmali()["children"].split(",")
+        self.assertEqual(len(cocuklar), 8)
+        self.assertTrue(all("image_url" in S.kaplar[c] for c in cocuklar))
+        self.assertFalse(self.kap_kayit[BUGUN.isoformat()]["video"])
+        self.assertIn("resimli kapak", self.gunluk)
+        self.assertLessEqual(S.saat.mono - 1000.0, paylas.VIDEO_SURESI + 120)
 
     def test_kapak_videosu_islenmezse_resimli(self):
         self.video_kur()

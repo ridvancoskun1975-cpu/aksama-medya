@@ -741,6 +741,12 @@ def video_yukle(kap, uri, video):
             govde = json.loads(e.read().decode())
         except Exception:
             govde = {"error": {"message": f"HTTP {e.code}"}}
+        ayrinti = govde.get("debug_info") if isinstance(govde, dict) else None
+        if isinstance(ayrinti, dict) and ayrinti.get("type") == "ProcessingFailedError":
+            # Yükleme sunucusunun kendi hatası (23 Ara 2026 20:03, "Request processing failed"; Graph kodu yok).
+            # "retriable: false" bu yükleme içindir; dayanikli() yeni kap kurup baştan yükler (VIDEO_SURESI'ne kadar).
+            govde = {"error": {"message": f"yükleme işlenemedi ({ayrinti.get('message', '')})"[:200],
+                               "is_transient": True}}
         raise GraphHatasi(e.code, govde)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
         raise GraphHatasi(None, {"error": {"message": str(e)[:200]}}, ag=True)
