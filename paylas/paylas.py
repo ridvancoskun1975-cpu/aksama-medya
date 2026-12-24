@@ -68,6 +68,10 @@ STOK_UYARI = 10                             # bu sayının altında stok uyarıs
 KAPAK_VIDEOSU = True                        # False: kapak videosu kullanılmaz (kapatma anahtarı)
 VIDEO_SURESI = 15 * 60                      # her video (kapak, kapanış) en çok 15 dk uğraştırır; sonra resimle devam
 VIDEO_EN_COK = 100 * 1024 * 1024
+# Akşam kapak videosu yüklenemediyse sabah işi bir kez daha dener (Rıdvan 24 Ara 2026: "ekleyelim."). Akşamdan hazır
+# resimli kap yedekte durur: deneme olmazsa ya da süresi biterse 09:00'da o paylaşılır.
+SABAH_VIDEO_BAS = dt.time(8, 30)            # sabah işi bundan geç başladıysa denenmez, hazır kap paylaşılır
+SABAH_VIDEO_SON = dt.time(8, 50)            # deneme en geç bu saatte bırakılır
 RUPLOAD = os.environ.get("RUPLOAD_ADRESI", "https://rupload.facebook.com/ig-api-upload")
 
 # Paylaşım sınırları (Meta belgesi; aynı değerler aksama-bot/uretim/ortak.py içinde)
@@ -586,14 +590,18 @@ def hazirla():
     if asama == "sabah":
         kayit = kap_oku(tarih)
         if kayit and kayit.get("ozet") == p["ozet"] and kap_hazir_mi(kayit.get("kap", "")):
-            bilgi("Akşamdan hazırlanmış gönderi bulundu ve hazır; kareler yeniden yüklenmeyecek.")
-            DURUM.write_text(json.dumps({**durum, "kap": kayit["kap"], "video": kayit.get("video"),
-                                         "kapanis_video": kayit.get("kapanis_video")}, ensure_ascii=False),
-                             encoding="utf-8")
-            cikti("pages_gerek", "hayir")
-            cikti("yayina_hazir", "evet")
-            return
-        if kayit:
+            hazir = {"kap": kayit["kap"], "video": kayit.get("video"), "kapanis_video": kayit.get("kapanis_video")}
+            if not (kip == "yayin" and KAPAK_VIDEOSU and hazir["video"] is False and simdi().time() < SABAH_VIDEO_BAS):
+                bilgi("Akşamdan hazırlanmış gönderi bulundu ve hazır; kareler yeniden yüklenmeyecek.")
+                DURUM.write_text(json.dumps({**durum, **hazir}, ensure_ascii=False), encoding="utf-8")
+                cikti("pages_gerek", "hayir")
+                cikti("yayina_hazir", "evet")
+                return
+            uyari("Akşam hazırlığı resimli kapakla kalmış; kapak videosu bir kez daha deneniyor "
+                  "(olmazsa akşamdan hazır gönderi paylaşılır).")
+            durum["yedek"] = hazir
+            cikti("yedek", "evet")
+        elif kayit:
             uyari("Akşam hazırlığı kullanılamadı (içerik değişmiş ya da kap geçersiz); gönderi şimdi hazırlanıyor.")
         elif kip == "yayin":
             uyari("Akşam hazırlığı yok; gönderi şimdi hazırlanıyor.")
@@ -615,7 +623,7 @@ def hazirla():
 
 
 # ---------- Adım 2: yayınla ----------
-def yayinda_mi(adresler, boyutlar):
+def yayinda_mi(adresler, boyutlar, sure=YAYINDA_SURESI):
     bas = zaman()
     while True:
         eksik = 0
@@ -631,8 +639,8 @@ def yayinda_mi(adresler, boyutlar):
         if not eksik:
             bilgi(f"Kareler yayında ({len(adresler)}).")
             return
-        if zaman() - bas > YAYINDA_SURESI:
-            raise Dur(f"{eksik} kare {YAYINDA_SURESI // 60} dk içinde Pages'te görünmedi.")
+        if zaman() - bas > sure:
+            raise Dur(f"{eksik} kare {int(sure // 60)} dk içinde Pages'te görünmedi.")
         uyu(15)
 
 
@@ -645,6 +653,8 @@ def hazir_bekle(kaplar, son_zaman):
                 break
             if kod in ("ERROR", "EXPIRED"):
                 raise Dur(f"Instagram kabı {kod}: {s.get('status', '')}")
+            if zaman() + 10 > son_zaman:
+                raise Dur("Instagram kabı süresinde hazır olmadı.")
             uyu(10)
         else:
             raise Dur("Instagram kabı 5 dakikada hazır olmadı.")
@@ -778,15 +788,16 @@ def video_kabi(video, son_zaman, ad="kapak videosu"):
         uyu(10)
 
 
-def kap_kur(d, son_zaman):
+def kap_kur(d, son_zaman, video_sart=False):
     """Kareleri Pages'ten Instagram'a yükler, gönderi kabını kurar. Kapak videosu uygunsa ilk kare, kapanış videosu
     uygunsa son kare odur (sıra: [kapak videosu] + resimler + [kapanış videosu]).
+    video_sart (sabah ikinci denemesi): kapak videosu olmazsa resimle sürmez, hemen durur.
     Döner: (kap, kare sayısı, kapak videolu mu, kapanış videolu mu)."""
     taban = (os.environ.get("SAYFA_ADRESI") or "").rstrip("/")
     if not taban:
         raise Dur("Pages adresi yok (deploy-pages çıktısı).")
     adresler = [f"{taban}/{d['gizli']}/{f['ad']}" for f in d["dosyalar"]]
-    yayinda_mi(adresler, [f["boyut"] for f in d["dosyalar"]])
+    yayinda_mi(adresler, [f["boyut"] for f in d["dosyalar"]], min(YAYINDA_SURESI, max(0, son_zaman - zaman())))
     alt = d.get("alt_metinler") or [None] * len(adresler)
     resimler = list(zip(adresler, alt))
     cocuklar = []
@@ -797,6 +808,8 @@ def kap_kur(d, son_zaman):
             resimler = resimler[1:]       # ilk kare (kapak) yerine video
             bilgi(f"Kapak videosu hazır ({video.stat().st_size // 1024} KB, müzikli).")
         except Exception as e:            # video hiçbir zaman gönderiyi engellemez
+            if video_sart:
+                raise
             uyari(f"Kapak videosu kullanılamadı ({str(e)[:160]}); gönderi resimli kapakla hazırlanıyor.")
     videolu = bool(cocuklar)
     # Kapanış videosu (Rıdvan 21 Ara 2026: "sonu da hareketli olamaz mı?" · "kapanış 6 saniye çok kısa"): son kare
@@ -827,6 +840,33 @@ def kap_kur(d, son_zaman):
     return kap, len(cocuklar), videolu, kapanis_videolu
 
 
+def sabah_video_dene(d, tarih):
+    """Akşam resme düşen kapak videosunu sabah bir kez daha dener (Rıdvan 24 Ara 2026: "ekleyelim.").
+    Döner: (kap, kapak videolu mu, kapanış videolu mu). Ne olursa olsun hata vermez: deneme olmazsa akşamdan hazır
+    kap (d["yedek"]) döner. SABAH_VIDEO_SON'dan sonra yeni adıma başlanmaz (09:00 korunur)."""
+    y = d["yedek"]
+    eski = y["kap"], y.get("video"), y.get("kapanis_video")
+    son = zaman() + (dt.datetime.combine(tarih, SABAH_VIDEO_SON, IST) - simdi()).total_seconds()
+    try:
+        if zaman() >= son:
+            raise Dur("sabah denemesinin süresi doldu")
+        if not kapak_videosu(d):
+            raise Dur("kapak videosu yok")
+        kap, _, videolu, kapanis_videolu = kap_kur(d, son, video_sart=True)
+    except Exception as e:
+        uyari(f"Sabah denemesinde de kapak videosu olmadı ({str(e)[:160]}); akşamdan hazır resimli gönderi paylaşılacak.")
+        return eski
+    try:
+        yazildi = kap_yaz(tarih, {"kap": kap, "ozet": d["ozet"], "video": videolu, "kapanis_video": kapanis_videolu,
+                                  "zaman": simdi().isoformat(timespec="minutes")})
+    except Exception:
+        yazildi = False
+    if not yazildi:
+        uyari("Sabah hazırlığının kaydı yazılamadı; iş yarıda kalırsa akşamdan hazır resimli gönderi kullanılır.")
+    bilgi("Kapak videosu sabah denemesinde yüklendi.")
+    return kap, videolu, kapanis_videolu
+
+
 def yayinla():
     d = json.loads(DURUM.read_text(encoding="utf-8"))
     tarih, kip, asama = dt.date.fromisoformat(d["tarih"]), d["kip"], d.get("asama", "sabah")
@@ -837,6 +877,9 @@ def yayinla():
         son_zaman = zaman() + max(0, min(DENEME_SURESI, kalan))
     if d.get("kap"):
         kap, n, videolu, kapanis_videolu = d["kap"], None, d.get("video"), d.get("kapanis_video")
+    elif d.get("yedek"):
+        n = None
+        kap, videolu, kapanis_videolu = sabah_video_dene(d, tarih)
     else:
         kap, n, videolu, kapanis_videolu = kap_kur(d, son_zaman)
         if not kap_yaz(tarih, {"kap": kap, "ozet": d["ozet"], "video": videolu, "kapanis_video": kapanis_videolu,

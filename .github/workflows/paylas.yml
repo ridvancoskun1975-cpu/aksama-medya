@@ -7,7 +7,8 @@
 # hemen çıkar; çift paylaşım olmaz. GitHub bu saatleri geç başlatabilir ya da atlayabilir; asıl iş onlara bağlı değildir.
 # Başka saat eklenmez (akşam hazırlığı ve reel yalnız Google'dan).
 #   akşam 20:00  yarının gönderisi Instagram'a yüklenir, paylaşılmaz (sorun akşamdan görülür)
-#   sabah 08:15  akşamdan hazır kap 09:00'da paylaşılır; yoksa her şey sabah yapılır
+#   sabah 08:15  akşamdan hazır kap 09:00'da paylaşılır; yoksa her şey sabah yapılır. Akşam kapak videosu yüklenemediyse
+#                video bir kez daha denenir (Rıdvan 24 Ara 2026: "ekleyelim."); olmazsa akşamdan hazır resimli kap paylaşılır
 #   nöbetçi      09:10, 09:40, 11:40, 14:40, 17:40: paylaşım çıkmadıysa Google yeniden başlatır
 # İlk kare müzikli kapak videosudur (Rıdvan 18 Kas 12:54 "A"); video olmazsa resimli kapak (aşağıda "Kapak videosu").
 # Son kare de hareketli kapanış videosudur (Rıdvan 21 Ara 2026); video olmazsa resimli kapanış (aşağıda "Kapanış videosu").
@@ -82,8 +83,12 @@ jobs:
         timeout-minutes: 15
         run: python3 paylas/paylas.py hazirla
 
+      # yedek == 'evet': akşamdan hazır resimli kap var, sabah yalnız kapak videosu yeniden deneniyor. O zaman aşağıdaki
+      # Pages adımları işi durduramaz ve kısa sürer; olmazsa son adım hazır kabı 09:00'da paylaşır.
       - name: Kareleri Pages'e yükle
         if: steps.hazirla.outputs.pages_gerek == 'evet'
+        continue-on-error: ${{ steps.hazirla.outputs.yedek == 'evet' }}
+        timeout-minutes: ${{ steps.hazirla.outputs.yedek == 'evet' && 3 || 15 }}
         uses: actions/upload-pages-artifact@v5
         with:
           path: _site
@@ -96,7 +101,7 @@ jobs:
         id: dagit
         if: steps.hazirla.outputs.pages_gerek == 'evet'
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: ${{ steps.hazirla.outputs.yedek == 'evet' && 5 || 15 }}
         uses: actions/deploy-pages@v5
 
       - name: Pages'e çıkar (30 sn bekleme)
@@ -109,7 +114,8 @@ jobs:
       - name: Pages'e çıkar (ikinci deneme)
         id: dagit2
         if: steps.hazirla.outputs.pages_gerek == 'evet' && steps.dagit.outcome == 'failure'
-        timeout-minutes: 15
+        continue-on-error: ${{ steps.hazirla.outputs.yedek == 'evet' }}
+        timeout-minutes: ${{ steps.hazirla.outputs.yedek == 'evet' && 5 || 15 }}
         uses: actions/deploy-pages@v5
 
       # Müzikli kapak videosu (Rıdvan 18 Kas 11:48: "Kaydırmalı ileti sesli müzikli tercıh ederim ama otomatik olacak.";

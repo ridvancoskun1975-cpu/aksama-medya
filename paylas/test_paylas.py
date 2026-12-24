@@ -480,9 +480,10 @@ class PaylasimDenemesi(unittest.TestCase):
         self.assertIn("2026-11-21", self.kap_kayit)
 
     def test_aksam_sonra_sabah_yalniz_paylasir(self):
+        yarin = BUGUN + dt.timedelta(days=1)
+        self.video_kur(tarih=yarin)        # akşam eksiksiz (kapak videolu); resimli kalırsa sabah video yeniden denenir
         self.calistir(saat="20:00", asama="aksam")
         S.istekler.clear()
-        yarin = BUGUN + dt.timedelta(days=1)
         self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
         self.assertEqual(self.ciktilar.get("pages_gerek"), "hayir")
         self.assertEqual(self.kap_yuklemeleri(), [])          # kareler yeniden yüklenmedi
@@ -681,6 +682,160 @@ class PaylasimDenemesi(unittest.TestCase):
         yeni = S.ig_yazmalari()[yazma:]
         self.assertEqual([i[1].rsplit("/", 1)[-1] for i in yeni], ["media_publish"])   # yalnız paylaşım
         self.assertIn("müzikli video", self.gunluk)
+
+    # --- akşam resme düşen kapak videosu sabah bir kez daha denenir (Rıdvan 24 Ara 2026: "ekleyelim.") ---
+    def aksam_resimli(self):
+        """Akşam: video yüklemesi hep reddedilir, gönderi resimli kapakla hazırlanır. Döner: (yarın, akşamın kabı)."""
+        yarin = BUGUN + dt.timedelta(days=1)
+        self.video_kur(tarih=yarin)
+        S.davranis["rupload"] = ["islenemedi"] * 50
+        self.assertEqual(self.calistir(saat="20:00", asama="aksam"), "tamam")
+        S.davranis["rupload"] = []
+        kayit = dict(self.kap_kayit[yarin.isoformat()])
+        self.assertIs(kayit["video"], False)
+        return yarin, kayit["kap"]
+
+    def paylasilan(self):
+        self.assertEqual(len(S.yayinlar()), 1)                               # hep tam bir kez
+        return S.yayinlar()[0][2]["creation_id"]
+
+    def dokuzda(self, gun):
+        return (S.saat.t - dt.datetime.combine(gun, dt.time(9, 0), IST)).total_seconds()
+
+    def test_sabah_ikinci_deneme_videolu_paylasir(self):
+        yarin, eski = self.aksam_resimli()
+        self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
+        self.assertEqual(self.ciktilar["yedek"], "evet")
+        self.assertEqual(self.ciktilar["pages_gerek"], "evet")
+        kap = self.paylasilan()
+        self.assertNotEqual(kap, eski)
+        cocuklar = S.kaplar[kap]["children"].split(",")
+        self.assertEqual(len(cocuklar), 8)
+        self.assertEqual(S.kaplar[cocuklar[0]]["media_type"], "VIDEO")
+        self.assertEqual(self.kap_kayit[yarin.isoformat()]["kap"], kap)
+        self.assertTrue(self.kap_kayit[yarin.isoformat()]["video"])
+        self.assertIn("Kapak: müzikli video", self.gunluk)
+        self.assertTrue(0 <= self.dokuzda(yarin) < 60)                       # tam 09:00
+
+    def test_sabah_ikinci_deneme_de_olmazsa_aksamki_dokuzda(self):
+        yarin, eski = self.aksam_resimli()
+        S.davranis["rupload"] = ["islenemedi"] * 50
+        self.assertEqual(self.calistir(saat="08:29", gun=yarin), "tamam")
+        self.assertEqual(self.paylasilan(), eski)
+        self.assertEqual(self.kap_kayit[yarin.isoformat()]["kap"], eski)     # kayıt bozulmaz
+        self.assertIn("Kapak: resim", self.gunluk)
+        self.assertTrue(0 <= self.dokuzda(yarin) < 60)
+
+    def test_sabah_ikinci_deneme_video_islenmezse_aksamki_dokuzda(self):
+        yarin, eski = self.aksam_resimli()
+        S.davranis["video"] = ["IN_PROGRESS"] * 50
+        self.assertEqual(self.calistir(saat="08:29", gun=yarin), "tamam")
+        self.assertEqual(self.paylasilan(), eski)
+        self.assertTrue(0 <= self.dokuzda(yarin) < 60)
+
+    def test_sabah_ikinci_denemede_gonderi_kurulamazsa_aksamki(self):
+        yarin, eski = self.aksam_resimli()
+        for ad in ("kare", "carousel"):
+            for d in ("100", "500"):
+                with self.subTest(ad=ad, d=d):
+                    self.etiketler.clear(); S.medya.clear(); S.istekler.clear()
+                    self.kap_kayit[yarin.isoformat()]["kap"] = eski
+                    self.kap_kayit[yarin.isoformat()]["video"] = False
+                    S.davranis[ad] = [d] * 50
+                    self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
+                    self.assertEqual(self.paylasilan(), eski)
+                    self.assertTrue(0 <= self.dokuzda(yarin) < 60)
+                    S.davranis[ad] = []
+
+    def test_sabah_ikinci_denemede_pages_yoksa_aksamki(self):
+        yarin, eski = self.aksam_resimli()
+        asil = paylas.kap_kur
+
+        def pagessiz(*a, **k):                                               # Pages adımı düştü: adres boş
+            os.environ["SAYFA_ADRESI"] = ""
+            return asil(*a, **k)
+        paylas.kap_kur = pagessiz
+        try:
+            self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
+        finally:
+            paylas.kap_kur = asil
+        self.assertEqual(self.paylasilan(), eski)
+
+    def test_sabah_ikinci_denemede_kareler_gorunmezse_aksamki_dokuzda(self):
+        yarin, eski = self.aksam_resimli()
+        asil = paylas.kap_kur
+
+        def bos(*a, **k):                                                    # Pages'e çıktı görünüyor ama kareler açılmıyor
+            os.environ["SAYFA_ADRESI"] = f"{ADRES}/pages/yok/"
+            return asil(*a, **k)
+        paylas.kap_kur = bos
+        try:
+            self.assertEqual(self.calistir(saat="08:29", gun=yarin), "tamam")
+        finally:
+            paylas.kap_kur = asil
+        self.assertEqual(self.paylasilan(), eski)
+        self.assertTrue(0 <= self.dokuzda(yarin) < 60)
+
+    def test_sabah_ikinci_denemede_video_uretilemezse_aksamki(self):
+        yarin, eski = self.aksam_resimli()
+        os.environ["KAPAK_VIDEO"] = str(GECICI / "runner" / "yok" / "kapak.mp4")
+        yazma = len(S.ig_yazmalari())
+        self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
+        self.assertEqual(self.paylasilan(), eski)
+        self.assertEqual([i[1].rsplit("/", 1)[-1] for i in S.ig_yazmalari()[yazma:]], ["media_publish"])
+
+    def test_sabah_ikinci_deneme_adimlar_gec_biterse_aksamki(self):
+        # Video üretimi uzadı, son adım 08:50'den sonra başladı: Instagram'a yeni yükleme yok
+        yarin, eski = self.aksam_resimli()
+        asil, yazma = paylas.yayinla, len(S.ig_yazmalari())
+
+        def gec():
+            S.saat.uyu(35 * 60)
+            asil()
+        paylas.yayinla = gec
+        try:
+            self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
+        finally:
+            paylas.yayinla = asil
+        self.assertEqual(self.paylasilan(), eski)
+        self.assertEqual(len(S.ig_yazmalari()) - yazma, 1)
+        self.assertTrue(0 <= self.dokuzda(yarin) < 60)
+
+    def test_sabah_gec_baslarsa_ikinci_deneme_yok(self):
+        yarin, eski = self.aksam_resimli()
+        self.assertEqual(self.calistir(saat="08:31", gun=yarin), "tamam")
+        self.assertNotIn("yedek", self.ciktilar)
+        self.assertEqual(self.ciktilar["pages_gerek"], "hayir")
+        self.assertEqual(self.paylasilan(), eski)
+
+    def test_kapatma_anahtariyla_ikinci_deneme_yok(self):
+        yarin, eski = self.aksam_resimli()
+        paylas.KAPAK_VIDEOSU = False
+        self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
+        self.assertNotIn("yedek", self.ciktilar)
+        self.assertEqual(self.paylasilan(), eski)
+
+    def test_sabah_ikinci_denemede_kayit_yazilamazsa_yine_videolu(self):
+        yarin, eski = self.aksam_resimli()
+
+        def patlar(t, k):
+            raise OSError("ağ")
+        paylas.kap_yaz = patlar
+        self.assertEqual(self.calistir(saat="08:20", gun=yarin), "tamam")
+        self.assertNotEqual(self.paylasilan(), eski)
+
+    def test_is_akisi_yedekte_pages_adimlari_durduramaz(self):
+        # Ortam adımları düşse de son adım çalışmalı; süreler 08:30'da başlayan işi 09:00'dan çok sonraya atmamalı.
+        yol = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows" / "paylas.yml"
+        adimlar = yol.read_text(encoding="utf-8").split("\n      - ")
+        yedek = "continue-on-error: ${{ steps.hazirla.outputs.yedek == 'evet' }}"
+        for ad in ("name: Kareleri Pages'e yükle\n", "name: Pages'e çıkar (ikinci deneme)\n"):
+            a = next(x for x in adimlar if x.startswith(ad))
+            self.assertIn(yedek, a)
+            self.assertIn("steps.hazirla.outputs.yedek == 'evet' &&", a)
+        for ad in ("name: Pages'e çıkar\n", "name: Kapak videosu için üretici", "name: Kapak videosu için araçlar",
+                   "name: Kapak videosu\n", "name: Kapanış videosu\n"):
+            self.assertIn("continue-on-error: true", next(x for x in adimlar if x.startswith(ad)))
 
     # --- kapanış videosu (Rıdvan 21 Ara 2026: "sonu da hareketli olamaz mı?" · "kapanış 6 saniye çok kısa") ---
     def kapanis_video_kur(self, tarih=BUGUN, ozet=None, uygun=True, bayt=4096):
