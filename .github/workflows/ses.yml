@@ -1,0 +1,70 @@
+# Haftalık tarif reelinin sesi (Rıdvan 25 Ara 2026 20:22: "Ama bunların sesli olması gerekiyor."; ses Sulafat, Rıdvan 17 Kas 2026).
+# aksama-bot'un verilen dalındaki magazin/<tarih>/bolum.json sözlerini Gemini ile (ücretli) okutur. Yalnız elle başlatılır, saati yoktur;
+# Rıdvan'ın onayı olmadan çalıştırılmaz. Instagram'a, Pages'e ve depolara hiçbir şey yazmaz: kayıtlar 1 günlük esere konur (müzik yoktur),
+# Claude denetler ve aksama-bot'a kendisi ekler. Anahtar: GEMINI_API_KEY gizli değişkeni. Açık depo: günlüğe söz yazılmaz.
+name: Ses üretimi
+run-name: "Ses üretimi · ${{ inputs.tarihler }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      dal:
+        description: "aksama-bot dalı"
+        type: string
+        default: main
+      tarihler:
+        description: "Bölüm tarihleri, boşlukla (en çok 5): 2027-01-02 2027-01-09"
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: ses
+  cancel-in-progress: false
+
+jobs:
+  ses:
+    name: Ses üretimi
+    if: github.repository == 'ridvancoskun1975-cpu/aksama-medya'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Bölümler ve üretici (aksama-bot, yalnız okuma)
+        uses: actions/checkout@v7
+        with:
+          repository: ridvancoskun1975-cpu/aksama-bot
+          ref: ${{ inputs.dal }}
+          token: ${{ secrets.BOT_OKUMA }}
+          path: bot
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            uretim
+            magazin
+
+      - name: Okut ve dinleyerek denetle
+        timeout-minutes: 15
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TARIHLER: ${{ inputs.tarihler }}
+        run: |
+          set -euo pipefail
+          n=0; arg=()
+          for t in $TARIHLER; do
+            [[ "$t" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ && -f "bot/magazin/$t/bolum.json" ]] || { echo "::error::Bölüm yok ya da tarih yanlış"; exit 1; }
+            arg+=(--bolum "bot/magazin/$t"); n=$((n+1))
+          done
+          [ "$n" -ge 1 ] && [ "$n" -le 5 ] || { echo "::error::1–5 bölüm verilmeli"; exit 1; }
+          python3 bot/uretim/seslendir.py cikti "${arg[@]}" --denetle
+
+      - name: Esere koy (1 gün)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sesler
+          path: cikti
+          retention-days: 1
+          if-no-files-found: ignore

@@ -166,6 +166,12 @@ class Magazin(Temel):
         (self.klasor / "ses" / "01.m4a").write_bytes(b"baska")
         self.assertEqual((self.calis()[0], self.s.istekler), (1, []))
 
+    def test_ses_isi_saatsiz_ve_yazmaz(self):
+        t = (KOK / ".github" / "workflows" / "ses.yml").read_text(encoding="utf-8")
+        self.assertNotRegex(t, r"(?m)^\s*schedule:")
+        self.assertNotIn("contents: write", t)
+        self.assertNotIn("IG_TOKEN", t)
+
     def test_is_akisi_saatsiz_ve_varsayilan_prova(self):
         t = (KOK / ".github" / "workflows" / "magazin.yml").read_text(encoding="utf-8")
         self.assertNotRegex(t, r"(?m)^\s*schedule:")
