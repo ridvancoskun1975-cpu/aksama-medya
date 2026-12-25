@@ -4,10 +4,14 @@ Google dış tetiği reel işini 09:20'de başlattığı için ek gönderi taray
 sonra çıkar.
 
   python3 paylas/ek.py            vakti gelmiş, paylaşılmamış ek/<ad>/ gönderileri (KIP=prova|yayin)
+  python3 paylas/ek.py aksam      yalnız "saat" alanı olanlar (ayda iki öneri gönderisi; magazin.yml, 20:30)
   python3 paylas/ek.py denetle    yalnız onay ve dosya denetimi (Instagram'a gitmez)
 
 ek/<ad>/: ek.json (tarih, alt_metinler), onay.json (aksama-bot'taki onayın aynısı), aciklama.txt, kareler/*.jpg.
 Onay: karelerin ve açıklamanın özeti onay.json'dakiyle aynı olmalı (aksama-bot/uretim/ortak.py icerik_ozeti).
+Akşam eki (ek.json "saat": "20:30"; Rıdvan 21 Ara 2026 14:4x: öneri gönderileri de otomatik): tek kare olabilir, yalnız o gün, o saatle
+22:00 arasında ve `aksam` çalıştırmasında çıkar; reel işinin sonundaki çalıştırma ona dokunmaz. Aynı söz iki haftada bir yeniden
+kullanıldığı için önceki paylaşım denetimi yalnız aynı güne bakar.
 Görsel adresi açık depodaki dosyanın bu kayda ait ham adresi (raw.githubusercontent.com).
 Kilitler: kayıt etiketi ek/<ad> + Instagram'daki son paylaşımlarda aynı ilk satırlı kaydırmalı gönderi.
 Yayın kipinde yalnız ek.json'daki gün (tarih) paylaşılır: o günün sabah gönderisi (paylasildi/<bugün>) çıkmadan
@@ -20,6 +24,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -30,6 +35,7 @@ KOK = pathlib.Path(__file__).resolve().parent.parent
 DEPO = os.environ.get("GITHUB_REPOSITORY", "ridvancoskun1975-cpu/aksama-medya")
 IST = P.IST
 YASAK = (dt.time(8, 0), dt.time(9, 20))     # sabah gönderisi ve reel korunur
+AKSAM_SON = dt.time(22, 0)                  # akşam eki ("saat" alanı olan) bundan sonra çıkmaz
 SAAT_SON = dt.time(20, 0)                   # ek gönderi akşam 20:00'den sonra çıkmaz
 SURE = 15 * 60
 BOYUT = (1080, 1350)
@@ -58,8 +64,11 @@ def oku(klasor):
     except ValueError:
         sorun.append("ek.json tarih YYYY-AA-GG olmalı")
     kareler, acik = o.get("kareler") or [], o.get("aciklama") or ""
-    if not 2 <= len(kareler) <= 10:
-        sorun.append("kaydırmalı gönderide 2–10 kare olmalı")
+    saat = e.get("saat")
+    if saat is not None and not (isinstance(saat, str) and re.fullmatch(r"(1[2-9]|2[01]):[0-5]\d", saat)):
+        sorun.append("ek.json saat 12:00–21:59 arasında SS:DD olmalı")
+    if not (1 if saat else 2) <= len(kareler) <= 10:
+        sorun.append("tek kare yalnız akşam ekinde olur" if len(kareler) == 1 else "kaydırmalı gönderide 2–10 kare olmalı")
     for k in kareler:
         yol = klasor / k
         if not yol.is_file():
@@ -90,14 +99,25 @@ def oku(klasor):
     if sorun:
         raise P.Dur(f"ek/{klasor.name}: " + "; ".join(sorun))
     return {"ad": klasor.name, "tarih": dt.date.fromisoformat(e["tarih"]), "kareler": kareler,
-            "aciklama": metin, "alt": alt or [None] * len(kareler), "onay": onay["soz"]}
+            "aciklama": metin, "alt": alt or [None] * len(kareler), "onay": onay["soz"], "saat": saat}
 
 
-def onceden_var(ilk):
-    """Son paylaşımlarda (tarihe bakmadan) aynı ilk satırlı kaydırmalı gönderi var mı? Döner: medya kimliği ya da None."""
+def onceden_var(ilk, gun=None):
+    """Son paylaşımlarda (tarihe bakmadan) aynı ilk satırlı kaydırmalı gönderi var mı? Döner: medya kimliği ya da None.
+    gun verilirse (akşam eki) yalnız o günün paylaşımlarına bakılır, tek kare de sayılır."""
     r = P.graph("GET", f"{P.IG_ID}/media", {"fields": "id,caption,media_type,timestamp", "limit": "25"})
     for m in r.get("data", []):
-        if m.get("media_type") == "CAROUSEL_ALBUM" and P.ilk_satir(m.get("caption")) == ilk:
+        if P.ilk_satir(m.get("caption")) != ilk:
+            continue
+        if gun is None:
+            if m.get("media_type") == "CAROUSEL_ALBUM":
+                return m["id"]
+            continue
+        try:
+            an = dt.datetime.strptime(m["timestamp"], "%Y-%m-%dT%H:%M:%S%z").astimezone(IST).date()
+        except (KeyError, ValueError):
+            continue
+        if an == gun and m.get("media_type") in ("IMAGE", "CAROUSEL_ALBUM"):
             return m["id"]
     return None
 
@@ -108,6 +128,13 @@ def adres(ad, dosya, kayit):
 
 def kap_kur(d, son):
     kayit = os.environ.get("GITHUB_SHA") or "main"
+    if len(d["kareler"]) == 1:
+        prm = {"image_url": adres(d["ad"], d["kareler"][0], kayit), "caption": d["aciklama"], "alt_text": d["alt"][0]}
+        if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
+            prm["is_ai_generated"] = "true"
+        kap = P.dayanikli("gönderi kabı", lambda: P.graph("POST", f"{P.IG_ID}/media", prm)["id"], son)
+        P.hazir_bekle([kap], son)
+        return kap
     cocuklar = []
     for k, a in zip(d["kareler"], d["alt"]):
         prm = {"image_url": adres(d["ad"], k, kayit), "is_carousel_item": "true", "alt_text": a}
@@ -142,7 +169,7 @@ def bir_ek(klasor, kip, simdi):
             return "sabah-yok"
     son = P.zaman() + SURE
     if kip == "yayin":
-        var = P.dayanikli("önceki paylaşım denetimi", lambda: onceden_var(ilk), son)
+        var = P.dayanikli("önceki paylaşım denetimi", lambda: onceden_var(ilk, d["tarih"] if d["saat"] else None), son)
         if var:
             H.etiket_yaz(etiket, f"media {var} (Instagram'da önceden paylaşılmış bulundu)")
             ozet(f"ek/{d['ad']}: Instagram'da zaten var; yeniden paylaşılmadı.")
@@ -165,7 +192,7 @@ def bir_ek(klasor, kip, simdi):
     return "paylasildi"
 
 
-def calistir(simdi=None):
+def calistir(simdi=None, aksam=False):
     kip = (os.environ.get("KIP") or "prova").strip()
     if kip not in ("prova", "yayin"):
         raise P.Dur(f"Bilinmeyen kip: {kip}")
@@ -173,11 +200,18 @@ def calistir(simdi=None):
     if YASAK[0] <= simdi.time() < YASAK[1]:
         ozet("Ek gönderi 08:00–09:20 arasında çalışmaz (sabah gönderisi ve reel korunur).")
         return []
-    if kip == "yayin" and simdi.time() >= SAAT_SON:
-        ozet(f"Ek gönderi {SAAT_SON:%H:%M}'den sonra paylaşılmaz.")
+    son_saat = AKSAM_SON if aksam else SAAT_SON
+    if kip == "yayin" and simdi.time() >= son_saat:
+        ozet(f"Ek gönderi {son_saat:%H:%M}'den sonra paylaşılmaz.")
         return []
     sonuc = []
     for k in ekler():
+        saat = json.loads((k / "ek.json").read_text(encoding="utf-8")).get("saat")
+        if bool(saat) != aksam:
+            continue
+        if aksam and kip == "yayin" and simdi.date().isoformat() == json.loads((k / "ek.json").read_text(encoding="utf-8")).get("tarih") \
+                and simdi.strftime("%H:%M") < saat:
+            P.uyu((dt.datetime.combine(simdi.date(), dt.time.fromisoformat(saat), IST) - simdi).total_seconds())
         sonuc.append((k.name, bir_ek(k, kip, simdi)))
     if not sonuc:
         ozet("Ek gönderi yok.")
@@ -194,8 +228,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["denetle"]:
             denetle()
-        elif not sys.argv[1:]:
-            calistir()
+        elif sys.argv[1:] in ([], ["aksam"]):
+            calistir(aksam=bool(sys.argv[1:]))
         else:
             raise SystemExit(__doc__)
     except P.Dur as e:

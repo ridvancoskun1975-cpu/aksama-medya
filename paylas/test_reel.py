@@ -102,7 +102,7 @@ class ReelDeneme(unittest.TestCase):
         P.uyu = lambda sn: setattr(s, "saat", s.saat + sn)
         P.zaman = lambda: s.saat
         R.ham_yukle = s.ham_yukle
-        R.etiket_yaz = lambda tarih, mesaj: (s.etiketler.append((tarih, mesaj)), True)[1]
+        R.etiket_yaz = lambda tarih, mesaj, onek="reel": (s.etiketler.append((tarih, mesaj)), True)[1]
         YAN.write_text(json.dumps({"muzik": "Cotton Sky", "dosya": "cotton-sky.m4a"}), encoding="utf-8")
         os.environ["KIP"] = "yayin"
         os.environ.pop("YZ_ETIKETI", None)

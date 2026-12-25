@@ -136,8 +136,8 @@ def aciklama(g, tebrik=None):
     return metin
 
 
-def etiket_yaz(tarih, mesaj):
-    ad = f"reel/{tarih}"
+def etiket_yaz(tarih, mesaj, onek="reel"):
+    ad = f"{onek}/{tarih}"
     for i in range(3):
         a = subprocess.run(["git", "-c", "user.name=aksama-paylasim", "-c",
                             "user.email=aksama-paylasim@users.noreply.github.com",
@@ -262,18 +262,22 @@ def paylas():
     if kip == "yayin" and tarih != P.simdi().date():
         raise P.Dur(ESKI_GUN)
     g = json.loads((gun / "gun.json").read_text(encoding="utf-8"))
-    metin = aciklama(g, tebrik(video))
+    gonder(tarih_yazi, tarih, aciklama(g, tebrik(video)), video, kip)
+
+
+def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI_MS):
+    """Hazır videoyu reel olarak yükler, yayın kipinde paylaşır, <onek>/<tarih> etiketini yazar (magazin reeli de buradan geçer)."""
     ilk = P.ilk_satir(metin)
     son = P.zaman() + REEL_DENEME
     if kip == "yayin":
         var = P.dayanikli("reel denetimi", lambda: bugun_reel(tarih, ilk), son)
         if var:
-            etiket_yaz(tarih_yazi, f"media {var} (Instagram'da önceden paylaşılmış bulundu)")
+            etiket_yaz(tarih_yazi, f"media {var} (Instagram'da önceden paylaşılmış bulundu)", onek)
             raise P.Bitti("Bugünün reel'i Instagram'da zaten var; yeniden paylaşılmadı.")
     if not video.is_file() or video.stat().st_size == 0:
         raise P.Dur(f"Video yok: {video}")
     prm = {"media_type": "REELS", "upload_type": "resumable", "caption": metin, "share_to_feed": AKISA_PAYLAS,
-           "thumb_offset": str(KAPAK_ANI_MS)}
+           "thumb_offset": str(kapak_ms)}
     ses = muzik_adi(video)
     if ses:
         prm["audio_name"] = ses
@@ -298,7 +302,7 @@ def paylas():
         m = P.graph("GET", mid, {"fields": "permalink,timestamp"})
     except P.GraphHatasi:
         m = {}
-    yazildi = etiket_yaz(tarih_yazi, f"media {mid} {m.get('permalink', '')} {m.get('timestamp', '')}".strip())
+    yazildi = etiket_yaz(tarih_yazi, f"media {mid} {m.get('permalink', '')} {m.get('timestamp', '')}".strip(), onek)
     ozet(f"**Reel paylaşıldı** {P.simdi():%H:%M}: {m.get('permalink', mid)}"
          + (f" · müzik: {ses}" if ses else "")
          + (" (önceki denemede gitmiş)" if sonuc.get("_onceden") else ""))
