@@ -28,9 +28,8 @@ concurrency:
 jobs:
   magazin:
     name: Magazin
-    # KİLİT: Rıdvan'ın açık "aç" sözüne kadar iş başlatılsa da çalışmaz (geçici politika, 23 Kas 2026). Açarken aşağıdaki "false && "
-    # kısmı silinir, önce prova çalıştırılır.
-    if: false && github.repository == 'ridvancoskun1975-cpu/aksama-medya'
+    # Kilit 25 Ara 2026'da kalktı (Rıdvan 20:22: "Hepsini onaylıyorum. Hepsi uygun."; 3. madde: otomatik paylaşım açılsın, önce deneme).
+    if: github.repository == 'ridvancoskun1975-cpu/aksama-medya'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -59,6 +58,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             uretim
+            tarifler
             maskot
             yazi-tipleri
             gorseller

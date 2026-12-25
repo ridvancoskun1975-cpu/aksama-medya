@@ -58,14 +58,17 @@ class Temel(unittest.TestCase):
         self.klasor = self.d / "magazin" / GUN
         self.bolum()
 
-    def bolum(self, onayli=True, saat="20:30", metin=METIN):
+    def bolum(self, onayli=True, saat="20:30", metin=METIN, ses=("ses/01.m4a",)):
         shutil.rmtree(self.klasor, ignore_errors=True)
         (self.klasor / "kareler").mkdir(parents=True)
         (self.klasor / "kareler" / "01-acilis.jpg").write_bytes(JPEG)
+        (self.klasor / "ses").mkdir()
+        for y in ses:
+            (self.klasor / y).write_bytes(b"ses")
         (self.klasor / "aciklama.txt").write_text(metin, encoding="utf-8")
         (self.klasor / "bolum.json").write_text(json.dumps({"tarih": GUN, "saat": saat}), encoding="utf-8")
-        oz = P.icerik_ozeti(self.klasor, ["kareler/01-acilis.jpg"], "aciklama.txt")
-        (self.klasor / "paylasim.json").write_text(json.dumps({"kareler": ["kareler/01-acilis.jpg"], "aciklama": "aciklama.txt", "ozet": oz,
+        oz = P.icerik_ozeti(self.klasor, ["kareler/01-acilis.jpg", *ses], "aciklama.txt")
+        (self.klasor / "paylasim.json").write_text(json.dumps({"kareler": ["kareler/01-acilis.jpg"], "ses": list(ses), "aciklama": "aciklama.txt", "ozet": oz,
                                                                "onay": {"soz": "uygun", "ozet": oz} if onayli else None}), encoding="utf-8")
         self.video = self.d / "reel.mp4"
         self.video.write_bytes(b"video")
@@ -155,10 +158,19 @@ class Magazin(Temel):
         self.calis("gerek")
         self.assertEqual(self.cik["gerek"], "hayir")
 
-    def test_is_akisi_kilitli_ve_saatsiz(self):
+    def test_sessiz_reel_paylasilmaz(self):
+        self.bolum(ses=())
+        self.assertEqual((self.calis()[0], self.s.istekler), (1, []))
+
+    def test_onaydan_sonra_degisen_ses_gitmez(self):
+        (self.klasor / "ses" / "01.m4a").write_bytes(b"baska")
+        self.assertEqual((self.calis()[0], self.s.istekler), (1, []))
+
+    def test_is_akisi_saatsiz_ve_varsayilan_prova(self):
         t = (KOK / ".github" / "workflows" / "magazin.yml").read_text(encoding="utf-8")
         self.assertNotRegex(t, r"(?m)^\s*schedule:")
         self.assertRegex(t, r"(?m)^\s*if: (false && )?github\.repository == ")
+        self.assertIn("            tarifler\n", t)      # video malzeme ve adımları tariften okur
         self.assertNotIn("upload-artifact", t)
         self.assertTrue(re.search(r"default: prova", t))
 

@@ -7,7 +7,8 @@ geçiş önerini kabul ediyorum." — magazin reeli ve öneri gönderileri otoma
 
 Video iş sırasında aksama-bot/uretim/magazin.py ile üretilir ve onaylı karelerle karşılaştırılır (--denetle). Müzik lisansı yalnız Meta
 ürünlerini kapsar: video açık adrese konmaz, eser olarak saklanmaz, doğrudan yüklenir (paylas/reel.py gonder).
-Onay: aksama-bot/magazin/<tarih>/paylasim.json; kareler ve açıklamanın özeti onaydakiyle aynı olmalı.
+Onay: aksama-bot/magazin/<tarih>/paylasim.json; karelerin, ses kayıtlarının ve açıklamanın özeti onaydakiyle aynı olmalı.
+Sesi olmayan bölüm paylaşılmaz (Rıdvan 25 Ara 2026 20:22: "Ama bunların sesli olması gerekiyor.").
 Kilitler: magazin/<tarih> etiketi + Instagram'da aynı gün aynı ilk satırlı reel. Bölümü olmayan gün iş yeşil biter.
 """
 import datetime as dt
@@ -58,12 +59,15 @@ def oku(klasor):
     b = json.loads((klasor / "bolum.json").read_text(encoding="utf-8"))
     p = json.loads((klasor / "paylasim.json").read_text(encoding="utf-8")) if (klasor / "paylasim.json").is_file() else {}
     kareler, acik, onay = p.get("kareler") or [], p.get("aciklama") or "", p.get("onay") or {}
+    sesler = p.get("ses") or []
     sorun = []
     if b.get("tarih") != klasor.name:
         sorun.append("bölümün tarihi klasör adıyla aynı değil")
-    if not kareler or not acik or any(not (klasor / x).is_file() for x in [*kareler, acik]):
-        raise P.Dur(f"magazin/{klasor.name}: kare ya da açıklama dosyası yok")
-    ozet_simdi = P.icerik_ozeti(klasor, kareler, acik)
+    if not kareler or not acik or any(not (klasor / x).is_file() for x in [*kareler, *sesler, acik]):
+        raise P.Dur(f"magazin/{klasor.name}: kare, ses ya da açıklama dosyası yok")
+    if not sesler or len(sesler) != len(kareler):
+        sorun.append("her sahnenin ses kaydı olmalı; sessiz reel paylaşılmaz")
+    ozet_simdi = P.icerik_ozeti(klasor, kareler + sesler, acik)
     if not onay.get("soz") or onay.get("ozet") != ozet_simdi or p.get("ozet") != ozet_simdi:
         sorun.append("onay yok ya da kareler/açıklama onaydan sonra değişmiş")
     metin = (klasor / acik).read_text(encoding="utf-8").strip()
