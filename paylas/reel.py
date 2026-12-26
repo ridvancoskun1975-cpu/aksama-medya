@@ -41,6 +41,7 @@ INSTAGRAMA_PAYLAS = True        # False: reel paylaşılmaz (kapatma anahtarı; 
 # Reel ana ızgaraya (Akış) girmez, yalnız Reels sekmesinde görünür (Rıdvan 23 Kas 12:52: "Reel ızgaraya girmesin
 # (önerim): uygun"). Meta (IG User Media, share_to_feed): true → Akış ve Reels sekmesi; false → yalnız Reels sekmesi.
 AKISA_PAYLAS = "false"
+ISLEME_BEKLE = 5 * 60           # yükleme "işlenemedi" dedikten sonra kabın hazır olması için beklenen süre
 REEL_DENEME = 40 * 60           # geçici hatada en çok 40 dk dener
 YUKLEME_SURESI = 300            # tek yükleme isteği en çok 5 dk
 ISLEM_BEKLE = 15 * 60           # Instagram'ın videoyu işlemesi en çok 15 dk
@@ -165,6 +166,9 @@ def ham_yukle(adres, veri, basliklar):
         if isinstance(ayrinti, dict) and ayrinti.get("type") == "ProcessingFailedError":
             # Yükleme sunucusunun kendi hatası (paylas.py video_yukle ile aynı kural; reelde ilk kez 26 Ara 2026 provasında): yeni kapla baştan denenir.
             govde = {"error": {"message": f"yükleme işlenemedi ({ayrinti.get('message', '')})"[:200], "is_transient": True}}
+            h = P.GraphHatasi(e.code, govde)
+            h.islenemedi = True
+            raise h
         raise P.GraphHatasi(e.code, govde)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
         raise P.GraphHatasi(None, {"error": {"message": str(e)[:200]}}, ag=True)
@@ -269,6 +273,27 @@ def paylas():
     gonder(tarih_yazi, tarih, aciklama(g, tebrik(video)), video, kip)
 
 
+def yine_de_hazir(kap):
+    """Uzun videoda yükleme sunucusu ~35 sn'de "işlenemedi" deyip kapanıyor, ama baytlar gitmiş oluyor ve Instagram işlemeyi sürdürebiliyor
+    (26 Ara 2026: 54 sn'lik reel; başka projelerde de aynı). Yeniden yüklemeden önce kabın durumuna bakılır."""
+    bas, onceki = P.zaman(), None
+    while P.zaman() - bas < ISLEME_BEKLE:
+        try:
+            s = P.graph("GET", kap, {"fields": "status_code,status"})
+        except P.GraphHatasi as h:
+            s = {"status_code": None, "status": h.kisa()}
+        kod = s.get("status_code")
+        if kod != onceki:
+            P.bilgi(f"Yükleme 'işlenemedi' dedi; kabın durumu {P.zaman() - bas:.0f}. saniyede: {kod} ({str(s.get('status', ''))[:120]})")
+            onceki = kod
+        if kod == "FINISHED":
+            return True
+        if kod in ("ERROR", "EXPIRED"):
+            return False
+        P.uyu(10)
+    return False
+
+
 def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI_MS):
     """Hazır videoyu reel olarak yükler, yayın kipinde paylaşır, <onek>/<tarih> etiketini yazar (magazin reeli de buradan geçer)."""
     ilk = P.ilk_satir(metin)
@@ -291,7 +316,11 @@ def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI
     def kur_ve_yukle():
         # Yükleme yarıda kalırsa yeni kap kurulur (eskisi 24 saatte kendiliğinden silinir).
         r = P.graph("POST", f"{P.IG_ID}/media", prm)
-        yukle(r["id"], r.get("uri"), video)
+        try:
+            yukle(r["id"], r.get("uri"), video)
+        except P.GraphHatasi as h:
+            if not getattr(h, "islenemedi", False) or not yine_de_hazir(r["id"]):
+                raise
         return r["id"]
 
     kap = P.dayanikli("reel kabı ve yükleme", kur_ve_yukle, son)

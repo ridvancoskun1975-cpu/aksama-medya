@@ -245,6 +245,25 @@ class ReelDeneme(unittest.TestCase):
         self.assertEqual(len(self.s.yuklemeler), 2)
         self.assertEqual(len(self.s.yayinlar()), 1)
 
+    def islenemedi(self):
+        h = P.GraphHatasi(400, {"error": {"message": "yükleme işlenemedi", "is_transient": True}})
+        h.islenemedi = True
+        return h
+
+    def test_uzun_video_islenemedi_dese_de_kap_hazirsa_yeniden_yuklenmez(self):
+        self.s.yukleme_hatalari = [self.islenemedi()]
+        self.s.kap_durumlari = ["IN_PROGRESS", "IN_PROGRESS", "FINISHED", "FINISHED"]
+        kod, cikti = self.calis()
+        self.assertEqual(kod, 0, cikti)
+        self.assertEqual((len(self.s.kaplar()), len(self.s.yuklemeler), len(self.s.yayinlar())), (1, 1, 1))
+
+    def test_islenemeyen_kap_hata_verirse_yeni_kapla_dener(self):
+        self.s.yukleme_hatalari = [self.islenemedi()]
+        self.s.kap_durumlari = ["ERROR", "FINISHED"]
+        kod, cikti = self.calis()
+        self.assertEqual(kod, 0, cikti)
+        self.assertEqual((len(self.s.kaplar()), len(self.s.yuklemeler), len(self.s.yayinlar())), (2, 2, 1))
+
     def test_yukleme_kalici_hatada_durur(self):
         self.s.yukleme_hatalari = [P.GraphHatasi(400, {"error": {"message": "izin yok", "code": 10}})]
         kod, cikti = self.calis()
