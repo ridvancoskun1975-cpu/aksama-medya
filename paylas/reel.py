@@ -301,13 +301,16 @@ def yukleme_denemesi(prm, video):
     a = ["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"]
     s = ["-movflags", "+faststart"]
     renk = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+    def kod(en, fps, crf, *ek):
+        return (["-vf", f"scale={en}:{en * 16 // 9}:flags=lanczos,fps={fps}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps), "-g", str(fps * 2),
+                 "-preset", "medium", "-crf", str(crf), "-bf", "0", *ek, *renk, *a, *s], prm)
     cesit = {
-        "20sn": (["-t", "20", *x, "-preset", "veryfast", "-crf", "20", *a, *s], prm),
-        "tek-gecis-bsiz": ([*x, "-preset", "veryfast", "-crf", "20", "-bf", "0", "-sc_threshold", "0", *renk, *a, *s], prm),
-        "720p-hafif": (["-vf", "scale=720:1280", *x, "-preset", "medium", "-crf", "26", "-bf", "0", *renk, "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "96k", *s], prm),
-        "540p-cok-hafif": (["-vf", "scale=540:960", *x, "-preset", "medium", "-crf", "30", "-bf", "0", *renk, "-c:a", "aac", "-ar", "44100", "-ac", "1", "-b:a", "64k", *s], prm),
-        "sessiz": (["-af", "volume=0", "-c:v", "copy", *a, *s], prm),
-        "ses-adsiz": (["-c", "copy", *s], {k: v for k, v in prm.items() if k != "audio_name"}),
+        "720p24": kod(720, 24, 23),
+        "720p30-kolay": kod(720, 30, 28, "-tune", "fastdecode"),
+        "648p30": kod(648, 30, 23),
+        "648p24": kod(648, 24, 23),
+        "576p30": kod(576, 30, 21),
+        "540p30": kod(540, 30, 20),
     }
     kaplar = {}
     for ad, (ayar, pr) in cesit.items():
@@ -322,13 +325,14 @@ def yukleme_denemesi(prm, video):
         except P.GraphHatasi as h:
             sonuc = "OLMADI " + h.kisa()[:90]
         P.bilgi(f"DENEME {ad}: {yol.stat().st_size // 1024} KB, {time.time() - t:.0f} sn, {sonuc}")
-    P.uyu(60)
-    for ad, k in kaplar.items():
+    for bekle in (30, 300, 420):
+      P.uyu(bekle)
+      for ad, k in kaplar.items():
         try:
             d = P.graph("GET", k, {"fields": "status_code,status"})
         except P.GraphHatasi as h:
             d = {"status_code": h.kisa()[:80]}
-        P.bilgi(f"DURUM {ad}: {d.get('status_code')} {str(d.get('status', ''))[:100]}")
+        P.bilgi(f"+{bekle} DURUM {ad}: {d.get('status_code')} {str(d.get('status', ''))[:100]}")
     raise P.Bitti("Yükleme denemesi bitti; hiçbir şey paylaşılmadı.")
 
 
