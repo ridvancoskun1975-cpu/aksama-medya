@@ -8,7 +8,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -290,7 +289,6 @@ class ReelDeneme(unittest.TestCase):
         kod, cikti = self.calis()
         self.assertEqual((kod, boy), (0, []), cikti)
 
-    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg yok")
     def test_kucuk_kopya_gercekten_cizilir(self):
         v = GECICI / "gercek.mp4"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=1080x1920:r=30:d=2", "-f", "lavfi", "-i", "sine=d=2",
