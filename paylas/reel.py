@@ -294,6 +294,44 @@ def yine_de_hazir(kap):
     return False
 
 
+def yukleme_denemesi(prm, video):
+    """YALNIZ DENEME DALI: aynı videonun değişik kodlamaları kaba yüklenir, hiçbiri paylaşılmaz (media_publish çağrısı yok)."""
+    import time
+    x = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30", "-g", "60"]
+    a = ["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"]
+    s = ["-movflags", "+faststart"]
+    renk = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+    cesit = {
+        "20sn": (["-t", "20", *x, "-preset", "veryfast", "-crf", "20", *a, *s], prm),
+        "tek-gecis-bsiz": ([*x, "-preset", "veryfast", "-crf", "20", "-bf", "0", "-sc_threshold", "0", *renk, *a, *s], prm),
+        "720p-hafif": (["-vf", "scale=720:1280", *x, "-preset", "medium", "-crf", "26", "-bf", "0", *renk, "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "96k", *s], prm),
+        "540p-cok-hafif": (["-vf", "scale=540:960", *x, "-preset", "medium", "-crf", "30", "-bf", "0", *renk, "-c:a", "aac", "-ar", "44100", "-ac", "1", "-b:a", "64k", *s], prm),
+        "sessiz": (["-af", "volume=0", "-c:v", "copy", *a, *s], prm),
+        "ses-adsiz": (["-c", "copy", *s], {k: v for k, v in prm.items() if k != "audio_name"}),
+    }
+    kaplar = {}
+    for ad, (ayar, pr) in cesit.items():
+        yol = video.with_name(f"d-{ad}.mp4")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), *ayar, str(yol)], check=True)
+        t = time.time()
+        try:
+            r = P.graph("POST", f"{P.IG_ID}/media", pr)
+            kaplar[ad] = r["id"]
+            yukle(r["id"], r.get("uri"), yol)
+            sonuc = "YUKLENDI"
+        except P.GraphHatasi as h:
+            sonuc = "OLMADI " + h.kisa()[:90]
+        P.bilgi(f"DENEME {ad}: {yol.stat().st_size // 1024} KB, {time.time() - t:.0f} sn, {sonuc}")
+    P.uyu(60)
+    for ad, k in kaplar.items():
+        try:
+            d = P.graph("GET", k, {"fields": "status_code,status"})
+        except P.GraphHatasi as h:
+            d = {"status_code": h.kisa()[:80]}
+        P.bilgi(f"DURUM {ad}: {d.get('status_code')} {str(d.get('status', ''))[:100]}")
+    raise P.Bitti("Yükleme denemesi bitti; hiçbir şey paylaşılmadı.")
+
+
 def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI_MS):
     """Hazır videoyu reel olarak yükler, yayın kipinde paylaşır, <onek>/<tarih> etiketini yazar (magazin reeli de buradan geçer)."""
     ilk = P.ilk_satir(metin)
@@ -310,6 +348,7 @@ def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI
     ses = muzik_adi(video)
     if ses:
         prm["audio_name"] = ses
+    return yukleme_denemesi(prm, video)
     if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
         prm["is_ai_generated"] = "true"
 
