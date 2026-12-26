@@ -41,7 +41,10 @@ INSTAGRAMA_PAYLAS = True        # False: reel paylaşılmaz (kapatma anahtarı; 
 # Reel ana ızgaraya (Akış) girmez, yalnız Reels sekmesinde görünür (Rıdvan 23 Kas 12:52: "Reel ızgaraya girmesin
 # (önerim): uygun"). Meta (IG User Media, share_to_feed): true → Akış ve Reels sekmesi; false → yalnız Reels sekmesi.
 AKISA_PAYLAS = "false"
-ISLEME_BEKLE = 5 * 60           # yükleme "işlenemedi" dedikten sonra kabın hazır olması için beklenen süre
+# Meta'nın yükleme sunucusu videoyu istek sürerken işliyor ve ~33 sn'yi aşan işi "işlenemedi" diye düşürüyor (26 Ara 2026 denemeleri:
+# 54 sn'lik 1080p düşüyor; 70 sn'lik video 720p 24 kare/sn'de 26 sn'de, 648p'de 24, 540p'de 20 sn'de geçiyor, 720p 30 kare/sn düşüyor).
+# Düşen kap 12 dk sonra da "işleniyor"da kalıyor: beklenmez, yeni kap kurulur. Önce tam boy denenir, olmazsa sırayla küçükleri: (genişlik, kare/sn).
+HAFIF = [(720, 24), (648, 24), (540, 30)]
 REEL_DENEME = 40 * 60           # geçici hatada en çok 40 dk dener
 YUKLEME_SURESI = 300            # tek yükleme isteği en çok 5 dk
 ISLEM_BEKLE = 15 * 60           # Instagram'ın videoyu işlemesi en çok 15 dk
@@ -273,25 +276,18 @@ def paylas():
     gonder(tarih_yazi, tarih, aciklama(g, tebrik(video)), video, kip)
 
 
-def yine_de_hazir(kap):
-    """Uzun videoda yükleme sunucusu ~35 sn'de "işlenemedi" deyip kapanıyor, ama baytlar gitmiş oluyor ve Instagram işlemeyi sürdürebiliyor
-    (26 Ara 2026: 54 sn'lik reel; başka projelerde de aynı). Yeniden yüklemeden önce kabın durumuna bakılır."""
-    bas, onceki = P.zaman(), None
-    while P.zaman() - bas < ISLEME_BEKLE:
-        try:
-            s = P.graph("GET", kap, {"fields": "status_code,status"})
-        except P.GraphHatasi as h:
-            s = {"status_code": None, "status": h.kisa()}
-        kod = s.get("status_code")
-        if kod != onceki:
-            P.bilgi(f"Yükleme 'işlenemedi' dedi; kabın durumu {P.zaman() - bas:.0f}. saniyede: {kod} ({str(s.get('status', ''))[:120]})")
-            onceki = kod
-        if kod == "FINISHED":
-            return True
-        if kod in ("ERROR", "EXPIRED"):
-            return False
-        P.uyu(10)
-    return False
+def hafiflet(video, genislik, kare):
+    """Aynı videonun küçük kopyası (yalnız yükleme sınırını aşmak için; içerik, süre ve ses aynı)."""
+    yol = video.with_name(f"{video.stem}-{genislik}.mp4")
+    if not yol.is_file():
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vf",
+                            f"scale={genislik}:{genislik * 16 // 9}:flags=lanczos,fps={kare}", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                            "-preset", "medium", "-crf", "23", "-bf", "0", "-g", str(kare * 2), "-c:a", "copy",
+                            "-use_editlist", "0", "-movflags", "+faststart", str(yol)], capture_output=True, text=True)
+        if r.returncode != 0 or not yol.is_file():
+            yol.unlink(missing_ok=True)
+            raise P.Dur(f"Videonun küçük kopyası çizilemedi: {r.stderr.strip()[-200:]}")
+    return yol
 
 
 def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI_MS):
@@ -313,20 +309,27 @@ def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI
     if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
         prm["is_ai_generated"] = "true"
 
+    basamak = [0]                      # 0 = tam boy; sonra HAFIF'in sırası. Geçici hatada aynı basamakta kalınır.
+
     def kur_ve_yukle():
         # Yükleme yarıda kalırsa yeni kap kurulur (eskisi 24 saatte kendiliğinden silinir).
-        r = P.graph("POST", f"{P.IG_ID}/media", prm)
-        try:
-            yukle(r["id"], r.get("uri"), video)
-        except P.GraphHatasi as h:
-            if not getattr(h, "islenemedi", False) or not yine_de_hazir(r["id"]):
-                raise
-        return r["id"]
+        while True:
+            yol = video if basamak[0] == 0 else hafiflet(video, *HAFIF[basamak[0] - 1])
+            r = P.graph("POST", f"{P.IG_ID}/media", prm)
+            try:
+                yukle(r["id"], r.get("uri"), yol)
+                return r["id"]
+            except P.GraphHatasi as h:
+                if not getattr(h, "islenemedi", False) or basamak[0] == len(HAFIF):
+                    raise
+                basamak[0] += 1
+                P.uyari("Yükleme sunucusu videoyu işleyemedi; %d p, saniyede %d kare kopyasıyla yeniden." % HAFIF[basamak[0] - 1])
 
     kap = P.dayanikli("reel kabı ve yükleme", kur_ve_yukle, son)
     kap_bekle(kap, son)
     if kip != "yayin":
-        ozet("Prova tamam: reel Instagram'a yüklendi ve hazır, **paylaşılmadı** (kap 24 saatte kendiliğinden silinir)"
+        ozet(f"Prova tamam: reel Instagram'a yüklendi ({'tam boy' if not basamak[0] else '%d p' % HAFIF[basamak[0] - 1][0]}) ve hazır, "
+             "**paylaşılmadı** (kap 24 saatte kendiliğinden silinir)"
              + (f"; ses adı: {ses}." if ses else "."))
         return
     sonuc = yayinla(kap, tarih, ilk, son)

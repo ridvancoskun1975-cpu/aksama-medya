@@ -8,6 +8,8 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -250,19 +252,61 @@ class ReelDeneme(unittest.TestCase):
         h.islenemedi = True
         return h
 
-    def test_uzun_video_islenemedi_dese_de_kap_hazirsa_yeniden_yuklenmez(self):
-        self.s.yukleme_hatalari = [self.islenemedi()]
-        self.s.kap_durumlari = ["IN_PROGRESS", "IN_PROGRESS", "FINISHED", "FINISHED"]
-        kod, cikti = self.calis()
-        self.assertEqual(kod, 0, cikti)
-        self.assertEqual((len(self.s.kaplar()), len(self.s.yuklemeler), len(self.s.yayinlar())), (1, 1, 1))
+    def kucuk(self, boyutlar):
+        """hafiflet() yerine: her basamağın kopyası başka boyda sahte dosya olur."""
+        def sahte(video, genislik, kare):
+            boyutlar.append(genislik)
+            yol = GECICI / f"kucuk-{genislik}.mp4"
+            yol.write_bytes(b"y" * genislik)
+            return yol
+        eski, R.hafiflet = R.hafiflet, sahte
+        self.addCleanup(setattr, R, "hafiflet", eski)
 
-    def test_islenemeyen_kap_hata_verirse_yeni_kapla_dener(self):
+    def test_uzun_video_islenemezse_kucuk_kopyayla_hemen_dener(self):
+        boy = []
+        self.kucuk(boy)
         self.s.yukleme_hatalari = [self.islenemedi()]
-        self.s.kap_durumlari = ["ERROR", "FINISHED"]
         kod, cikti = self.calis()
         self.assertEqual(kod, 0, cikti)
-        self.assertEqual((len(self.s.kaplar()), len(self.s.yuklemeler), len(self.s.yayinlar())), (2, 2, 1))
+        self.assertEqual(boy, [R.HAFIF[0][0]])
+        self.assertEqual([y[1] for y in self.s.yuklemeler], [1234, R.HAFIF[0][0]])     # önce tam boy, sonra küçük kopya
+        self.assertEqual((len(self.s.kaplar()), len(self.s.yayinlar())), (2, 1))
+
+    def test_basamaklar_sirayla_iner_ve_en_kucukte_kalir(self):
+        boy = []
+        self.kucuk(boy)
+        self.s.yukleme_hatalari = [self.islenemedi() for _ in range(len(R.HAFIF) + 2)]
+        kod, cikti = self.calis()
+        self.assertEqual(kod, 0, cikti)
+        genis = [g for g, _ in R.HAFIF]
+        self.assertEqual(boy, genis + [genis[-1]] * 2)                                  # en küçük de düşerse bekleyip onunla dener
+        self.assertEqual(genis, sorted(genis, reverse=True))
+        self.assertEqual(len(self.s.yayinlar()), 1)
+
+    def test_ag_hatasi_kucultmez(self):
+        boy = []
+        self.kucuk(boy)
+        self.s.yukleme_hatalari = [P.GraphHatasi(None, {"error": {"message": "koptu"}}, ag=True)]
+        kod, cikti = self.calis()
+        self.assertEqual((kod, boy), (0, []), cikti)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg yok")
+    def test_kucuk_kopya_gercekten_cizilir(self):
+        v = GECICI / "gercek.mp4"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=1080x1920:r=30:d=2", "-f", "lavfi", "-i", "sine=d=2",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000", str(v)], check=True)
+        for g, k in R.HAFIF:
+            o = R.hafiflet(v, g, k)
+            s = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height,avg_frame_rate:format=duration", "-of", "json", str(o)],
+                               capture_output=True, text=True, check=True).stdout
+            s = json.loads(s)
+            self.assertEqual((s["streams"][0]["width"], s["streams"][0]["height"]), (g, g * 16 // 9))
+            pay, payda = s["streams"][0]["avg_frame_rate"].split("/")
+            self.assertAlmostEqual(int(pay) / int(payda), k, delta=.5)
+            self.assertAlmostEqual(float(s["format"]["duration"]), 2, delta=.1)
+            self.assertEqual(len(s["streams"]), 2)          # ses duruyor
+        with self.assertRaises(P.Dur):
+            R.hafiflet(VIDEO, *R.HAFIF[0])                  # bozuk dosya: anlaşılır hata
 
     def test_yukleme_kalici_hatada_durur(self):
         self.s.yukleme_hatalari = [P.GraphHatasi(400, {"error": {"message": "izin yok", "code": 10}})]
