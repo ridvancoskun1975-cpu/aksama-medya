@@ -161,6 +161,10 @@ def ham_yukle(adres, veri, basliklar):
             govde = json.loads(e.read().decode())
         except Exception:
             govde = {"error": {"message": f"HTTP {e.code}"}}
+        ayrinti = govde.get("debug_info") if isinstance(govde, dict) else None
+        if isinstance(ayrinti, dict) and ayrinti.get("type") == "ProcessingFailedError":
+            # Yükleme sunucusunun kendi hatası (paylas.py video_yukle ile aynı kural; reelde ilk kez 26 Ara 2026 provasında): yeni kapla baştan denenir.
+            govde = {"error": {"message": f"yükleme işlenemedi ({ayrinti.get('message', '')})"[:200], "is_transient": True}}
         raise P.GraphHatasi(e.code, govde)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
         raise P.GraphHatasi(None, {"error": {"message": str(e)[:200]}}, ag=True)

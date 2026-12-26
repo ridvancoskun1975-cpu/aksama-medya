@@ -11,7 +11,10 @@ import re
 import sys
 import tempfile
 import types
+import urllib.error
+import urllib.request
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 
 os.environ["IG_TOKEN"] = "sahte"
@@ -90,6 +93,28 @@ class Sahte:
 
     def kaplar(self):
         return [i for i in self.istekler if i[0] == "POST" and i[1].endswith("/media")]
+
+
+HAM_YUKLE = R.ham_yukle          # denemeler bunu sahtesiyle değiştirir; aslı burada sınanır
+
+
+class YuklemeHatasi(unittest.TestCase):
+    """26 Ara 2026 provası: yükleme sunucusu "Request processing failed" dedi, iş yeniden denemeden durdu."""
+
+    def hata(self, durum, govde):
+        def ac(istek, timeout=None):
+            raise urllib.error.HTTPError(istek.full_url, durum, "x", {}, io.BytesIO(json.dumps(govde).encode()))
+        with unittest.mock.patch.object(urllib.request, "urlopen", ac), self.assertRaises(P.GraphHatasi) as h:
+            HAM_YUKLE("https://rupload.facebook.com/x", b"v", {})
+        return h.exception
+
+    def test_islenemeyen_yukleme_yeniden_denenir(self):
+        h = self.hata(400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError", "message": "Request processing failed"}})
+        self.assertTrue(h.gecici())
+
+    def test_oteki_yukleme_hatasi_kalicidir(self):
+        self.assertFalse(self.hata(400, {"debug_info": {"retriable": False, "type": "NotAuthorizedError", "message": "izin yok"}}).gecici())
+        self.assertFalse(self.hata(400, {"error": {"message": "izin yok", "code": 10}}).gecici())
 
 
 class ReelDeneme(unittest.TestCase):
