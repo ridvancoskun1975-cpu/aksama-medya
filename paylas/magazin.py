@@ -1,5 +1,11 @@
-"""Magazin reeli: haftada bir, cumartesi 20:30; ana ızgaraya girmez (Rıdvan 21 Ara 2026 13:50 çerçeve kararı 2 A; 14:4x: "normal düzene
-geçiş önerini kabul ediyorum." — magazin reeli ve öneri gönderileri otomatik, önce prova). İş akışı: .github/workflows/magazin.yml.
+"""Magazin reeli: haftada bir, cumartesi 20:30 (Rıdvan 21 Ara 2026 14:4x: "normal düzene geçiş önerini kabul ediyorum." — magazin reeli ve
+öneri gönderileri otomatik, önce prova). İş akışı: .github/workflows/magazin.yml.
+
+Haftalık özel tarif (bolum.json'da "tarif") üç yerde görünür: Reels sekmesi, profildeki ana ızgara, hikâye. Rıdvan 27 Ara 2026: "Sadece Reels
+bana biraz kötü bir fikir gibi geldi. Hikayelerde de paylaşılsa iyi olur." · "Aslında haftalık özel tarifler için bu kural hep geçerli olması
+lazım." (21 Ara 13:50 çerçeve kararı 2 A'nın "ana ızgaraya girmez" kısmının yerine). Tanıtım ve site filmleri ("tur" tanitim, site) yalnız
+Reels sekmesinde kalır (23 Kas kararı). Hikâye kopyasını aksama-bot/uretim/magazin.py yazar (<video>-hikaye-1.mp4 …; 60 sn'yi aşan video iki
+parça); önce reel, sonra hikâye. Hikâye çıkmazsa hikaye-kaldi/<tarih> etiketi yazılır: iş yeniden başlatılınca yalnız hikâye gider.
 
   python3 paylas/magazin.py gerek                       tarih, kip ve saat uygun mu, magazin/<tarih> etiketi var mı
   python3 paylas/magazin.py bak <tarih> <bölüm>         o gün için onaylı bölüm var mı (aksama-bot/magazin/<tarih>)
@@ -19,8 +25,10 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import paylas as P  # noqa: E402
+import hikaye as H  # noqa: E402
 import reel as R  # noqa: E402
 
+HIKAYE_DENEME = 25 * 60
 ARALIK = (dt.time(20, 0), dt.time(22, 0))   # yayın yalnız bu saatlerde (üretim ~5 dk; paylaşım bölümün saatini bekler)
 
 
@@ -45,7 +53,7 @@ def gerek():
         if not ARALIK[0] <= an.time() < ARALIK[1]:
             R.ozet(f"Saat {an:%H:%M}: magazin reeli yalnız {ARALIK[0]:%H:%M}–{ARALIK[1]:%H:%M} arasında paylaşılır.")
             return R.cikti("gerek", "hayir")
-        if R.etiket_var(f"magazin/{tarih}"):
+        if R.etiket_var(f"magazin/{tarih}") and not R.etiket_var(f"hikaye-kaldi/{tarih}"):
             R.ozet(f"{tarih} magazin reeli zaten paylaşılmış.")
             return R.cikti("gerek", "hayir")
     R.cikti("gerek", "evet")
@@ -79,7 +87,32 @@ def oku(klasor):
         sorun.append("YZ satırı yok")
     if sorun:
         raise P.Dur(f"magazin/{klasor.name}: " + "; ".join(sorun))
-    return {"aciklama": metin, "saat": dt.time.fromisoformat(b.get("saat") or "20:30")}
+    return {"aciklama": metin, "saat": dt.time.fromisoformat(b.get("saat") or "20:30"), "ozel_tarif": bool(b.get("tarif"))}
+
+
+def hikaye_koy(tarih_yazi, video, kip):
+    """Reelin hikâye kopyaları sırayla. Müzik lisansı yüzünden açık adrese konmaz, reel gibi doğrudan yüklenir. Meta'nın sayfasında hikâye için
+    açıklama ve YZ etiketi alanı yok: YZ notu kopyanın üstünde yazar (aksama-bot/uretim/magazin.py)."""
+    parcalar = sorted(video.parent.glob(f"{video.stem}-hikaye-[0-9].mp4"))
+    if not parcalar:
+        raise P.Dur("Hikâye kopyası yok.")
+    son = P.zaman() + HIKAYE_DENEME
+    for i, yol in enumerate(parcalar, 1):
+        etiket, sira = f"hikaye/magazin-{tarih_yazi}/{i}", f"{i}/{len(parcalar)}"
+        if kip == "yayin" and H.etiket_var(etiket):
+            continue
+        kap, boy = R.video_kabi({"media_type": "STORIES", "upload_type": "resumable"}, yol, son, "hikâye")
+        if kip != "yayin":
+            R.ozet(f"Prova tamam: hikâye {sira} Instagram'a yüklendi ({boy}) ve hazır, **paylaşılmadı**.")
+            continue
+        try:
+            r = P.graph("POST", f"{P.IG_ID}/media_publish", {"creation_id": kap}, zaman_asimi=120)
+        except P.GraphHatasi as h:
+            # Gitmiş olabilir: iki kez çıkmasın diye kendiliğinden yeniden denenmez.
+            raise P.Dur(f"Hikâye {sira} paylaşılamadı ya da belirsiz ({h.kisa()}); yeniden başlatmadan önce Instagram'a bakılmalı.")
+        if not H.etiket_yaz(etiket, f"Hikâye paylaşıldı: {r.get('id')}"):
+            raise P.Dur(f"Hikâye {sira} paylaşıldı ama etiketi yazılamadı; yeniden başlatmadan önce etiket elle yazılmalı.")
+        R.ozet(f"**Hikâye {sira} paylaşıldı** {P.simdi():%H:%M}.")
 
 
 def bak():
@@ -108,7 +141,18 @@ def paylas():
             P.uyu(bekle)
         if P.simdi().time() >= ARALIK[1]:
             raise P.Dur(f"{ARALIK[1]:%H:%M} geçti; magazin reeli bugün paylaşılmadı.")
-    R.gonder(tarih_yazi, tarih, d["aciklama"], video, kip, onek="magazin", kapak_ms=0)
+    if not d["ozel_tarif"]:
+        return R.gonder(tarih_yazi, tarih, d["aciklama"], video, kip, onek="magazin", kapak_ms=0)
+    try:
+        R.gonder(tarih_yazi, tarih, d["aciklama"], video, kip, onek="magazin", kapak_ms=0, izgara=True)
+    except P.Bitti as e:          # reel önceden çıkmış: hikâyesi eksikse tamamlanır
+        R.ozet(str(e))
+    try:
+        hikaye_koy(tarih_yazi, video, kip)
+    except P.Dur:
+        if kip == "yayin":
+            H.etiket_yaz(f"hikaye-kaldi/{tarih_yazi}", "Reel çıktı, hikâye tamamlanmadı")
+        raise
 
 
 def calistir(adim):

@@ -40,6 +40,7 @@ ETIKET_EN_COK = 5
 INSTAGRAMA_PAYLAS = True        # False: reel paylaşılmaz (kapatma anahtarı; Claude depodan değiştirir)
 # Reel ana ızgaraya (Akış) girmez, yalnız Reels sekmesinde görünür (Rıdvan 23 Kas 12:52: "Reel ızgaraya girmesin
 # (önerim): uygun"). Meta (IG User Media, share_to_feed): true → Akış ve Reels sekmesi; false → yalnız Reels sekmesi.
+# İstisna: haftalık özel tarif ızgaraya da girer (gonder izgara=True; paylas/magazin.py, Rıdvan 27 Ara 2026).
 AKISA_PAYLAS = "false"
 # Meta'nın yükleme sunucusu videoyu istek sürerken işliyor ve ~33 sn'yi aşan işi "işlenemedi" diye düşürüyor (26 Ara 2026 denemeleri:
 # 54 sn'lik 1080p düşüyor; 70 sn'lik video 720p 24 kare/sn'de 26 sn'de, 648p'de 24, 540p'de 20 sn'de geçiyor, 720p 30 kare/sn düşüyor).
@@ -290,25 +291,8 @@ def hafiflet(video, genislik, kare):
     return yol
 
 
-def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI_MS):
-    """Hazır videoyu reel olarak yükler, yayın kipinde paylaşır, <onek>/<tarih> etiketini yazar (magazin reeli de buradan geçer)."""
-    ilk = P.ilk_satir(metin)
-    son = P.zaman() + REEL_DENEME
-    if kip == "yayin":
-        var = P.dayanikli("reel denetimi", lambda: bugun_reel(tarih, ilk), son)
-        if var:
-            etiket_yaz(tarih_yazi, f"media {var} (Instagram'da önceden paylaşılmış bulundu)", onek)
-            raise P.Bitti("Bugünün reel'i Instagram'da zaten var; yeniden paylaşılmadı.")
-    if not video.is_file() or video.stat().st_size == 0:
-        raise P.Dur(f"Video yok: {video}")
-    prm = {"media_type": "REELS", "upload_type": "resumable", "caption": metin, "share_to_feed": AKISA_PAYLAS,
-           "thumb_offset": str(kapak_ms)}
-    ses = muzik_adi(video)
-    if ses:
-        prm["audio_name"] = ses
-    if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
-        prm["is_ai_generated"] = "true"
-
+def video_kabi(prm, video, son, ad="reel"):
+    """Videoyu doğrudan yükler ve Instagram hazır edene dek bekler; işlenemezse küçük kopyalarla dener. Döner: (kap, boy yazısı)."""
     basamak = [0]                      # 0 = tam boy; sonra HAFIF'in sırası. Geçici hatada aynı basamakta kalınır.
 
     def kur_ve_yukle():
@@ -325,10 +309,34 @@ def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI
                 basamak[0] += 1
                 P.uyari("Yükleme sunucusu videoyu işleyemedi; %d p, saniyede %d kare kopyasıyla yeniden." % HAFIF[basamak[0] - 1])
 
-    kap = P.dayanikli("reel kabı ve yükleme", kur_ve_yukle, son)
+    kap = P.dayanikli(f"{ad} kabı ve yükleme", kur_ve_yukle, son)
     kap_bekle(kap, son)
+    return kap, "tam boy" if not basamak[0] else "%d p" % HAFIF[basamak[0] - 1][0]
+
+
+def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI_MS, izgara=False):
+    """Hazır videoyu reel olarak yükler, yayın kipinde paylaşır, <onek>/<tarih> etiketini yazar (magazin reeli de buradan geçer).
+    izgara=True: reel, Reels sekmesinin yanında profildeki ana ızgarada ve Akış'ta da görünür."""
+    ilk = P.ilk_satir(metin)
+    son = P.zaman() + REEL_DENEME
+    if kip == "yayin":
+        var = P.dayanikli("reel denetimi", lambda: bugun_reel(tarih, ilk), son)
+        if var:
+            etiket_yaz(tarih_yazi, f"media {var} (Instagram'da önceden paylaşılmış bulundu)", onek)
+            raise P.Bitti("Bugünün reel'i Instagram'da zaten var; yeniden paylaşılmadı.")
+    if not video.is_file() or video.stat().st_size == 0:
+        raise P.Dur(f"Video yok: {video}")
+    prm = {"media_type": "REELS", "upload_type": "resumable", "caption": metin, "share_to_feed": "true" if izgara else AKISA_PAYLAS,
+           "thumb_offset": str(kapak_ms)}
+    ses = muzik_adi(video)
+    if ses:
+        prm["audio_name"] = ses
+    if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
+        prm["is_ai_generated"] = "true"
+
+    kap, boy = video_kabi(prm, video, son)
     if kip != "yayin":
-        ozet(f"Prova tamam: reel Instagram'a yüklendi ({'tam boy' if not basamak[0] else '%d p' % HAFIF[basamak[0] - 1][0]}) ve hazır, "
+        ozet(f"Prova tamam: reel Instagram'a yüklendi ({boy}) ve hazır, "
              "**paylaşılmadı** (kap 24 saatte kendiliğinden silinir)"
              + (f"; ses adı: {ses}." if ses else "."))
         return

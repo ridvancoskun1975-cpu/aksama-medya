@@ -58,7 +58,7 @@ class Temel(unittest.TestCase):
         self.klasor = self.d / "magazin" / GUN
         self.bolum()
 
-    def bolum(self, onayli=True, saat="20:30", metin=METIN, ses=("ses/01.m4a",)):
+    def bolum(self, onayli=True, saat="20:30", metin=METIN, ses=("ses/01.m4a",), **ek):
         shutil.rmtree(self.klasor, ignore_errors=True)
         (self.klasor / "kareler").mkdir(parents=True)
         (self.klasor / "kareler" / "01-acilis.jpg").write_bytes(JPEG)
@@ -66,7 +66,7 @@ class Temel(unittest.TestCase):
         for y in ses:
             (self.klasor / y).write_bytes(b"ses")
         (self.klasor / "aciklama.txt").write_text(metin, encoding="utf-8")
-        (self.klasor / "bolum.json").write_text(json.dumps({"tarih": GUN, "saat": saat}), encoding="utf-8")
+        (self.klasor / "bolum.json").write_text(json.dumps({"tarih": GUN, "saat": saat, **ek}), encoding="utf-8")
         oz = P.icerik_ozeti(self.klasor, ["kareler/01-acilis.jpg", *ses], "aciklama.txt")
         (self.klasor / "paylasim.json").write_text(json.dumps({"kareler": ["kareler/01-acilis.jpg"], "ses": list(ses), "aciklama": "aciklama.txt", "ozet": oz,
                                                                "onay": {"soz": "uygun", "ozet": oz} if onayli else None}), encoding="utf-8")
@@ -179,6 +179,62 @@ class Magazin(Temel):
         self.assertIn("            tarifler\n", t)      # video malzeme ve adımları tariften okur
         self.assertNotIn("upload-artifact", t)
         self.assertTrue(re.search(r"default: prova", t))
+
+
+class OzelTarif(Temel):
+    """Rıdvan 27 Ara 2026: "Hikayelerde de paylaşılsa iyi olur." · "Aslında haftalık özel tarifler için bu kural hep geçerli olması lazım." """
+
+    def setUp(self):
+        super().setUp()
+        self.bolum(tarif="kuymak")
+        self.hikaye(1)
+
+    def hikaye(self, n):
+        for i in range(1, n + 1):
+            self.d.joinpath(f"reel-hikaye-{i}.mp4").write_bytes(b"hikaye%d" % i)
+
+    def turler(self):
+        return [k[2]["media_type"] for k in self.s.kaplar()]
+
+    def test_izgarada_ve_hikayede_cikar(self):
+        kod, _ = self.calis()
+        self.assertEqual((kod, self.turler(), len(self.s.yayinlar())), (0, ["REELS", "STORIES"], 2))
+        reel, hik = (k[2] for k in self.s.kaplar())
+        self.assertEqual(reel["share_to_feed"], "true")
+        self.assertEqual(hik, {"media_type": "STORIES", "upload_type": "resumable"})
+        self.assertTrue({f"magazin/{GUN}", f"hikaye/magazin-{GUN}/1"} <= self.etiketler)
+        self.assertNotIn(f"hikaye-kaldi/{GUN}", self.etiketler)
+
+    def test_iki_parca_sirayla(self):
+        self.hikaye(2)
+        self.assertEqual(self.calis()[0], 0)
+        self.assertEqual((self.turler(), len(self.s.yayinlar())), (["REELS", "STORIES", "STORIES"], 3))
+
+    def test_tanitim_filmi_yalniz_reelste(self):
+        self.bolum(tur="tanitim")
+        self.assertEqual(self.calis()[0], 0)
+        self.assertEqual((self.turler(), self.s.kaplar()[0][2]["share_to_feed"]), (["REELS"], "false"))
+
+    def test_prova_ikisini_de_paylasmaz(self):
+        os.environ["KIP"] = "prova"
+        kod, c = self.calis()
+        self.assertEqual((kod, self.turler(), self.s.yayinlar()), (0, ["REELS", "STORIES"], []))
+        self.assertIn("hikâye 1/1", c)
+        self.assertEqual(self.etiketler, {f"paylasildi/{GUN}"})
+
+    def test_hikaye_cikmazsa_reel_durur_yeniden_baslayinca_yalniz_hikaye_gider(self):
+        (self.d / "reel-hikaye-1.mp4").unlink()
+        self.assertEqual(self.calis()[0], 1)
+        self.assertEqual(len(self.s.yayinlar()), 1)
+        self.assertIn(f"hikaye-kaldi/{GUN}", self.etiketler)
+        self.calis("gerek")
+        self.assertEqual(self.cik["gerek"], "evet")
+        self.s.medya = [self.s.reel_kaydi()]
+        self.hikaye(1)
+        self.assertEqual(self.calis()[0], 0)
+        self.assertEqual((self.turler(), len(self.s.yayinlar())), (["REELS", "STORIES"], 2))
+        self.assertEqual(self.calis()[0], 0)          # üçüncü kez: hiçbiri yeniden gitmez
+        self.assertEqual(len(self.s.yayinlar()), 2)
 
 
 class AksamEki(Temel):
