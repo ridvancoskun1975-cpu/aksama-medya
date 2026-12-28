@@ -163,7 +163,7 @@ class ReelDeneme(unittest.TestCase):
         self.assertEqual(bayt, 1234)
         self.assertEqual(bas["Authorization"], "OAuth sahte")
         self.assertEqual((bas["offset"], bas["file_size"]), ("0", "1234"))
-        self.assertNotIn("is_ai_generated", prm)
+        self.assertEqual(prm["is_ai_generated"], "true")        # varsayılan açık (Rıdvan 28 Ara 2026)
         self.assertIn(P.YZ_SATIRI, prm["caption"])
         self.assertIn(P.TELIF_SATIRI, prm["caption"])
         self.assertIn("takip edin", prm["caption"])
@@ -353,11 +353,11 @@ class ReelDeneme(unittest.TestCase):
         self.assertEqual(kod, 0)
         self.assertEqual(self.s.istekler, [])
 
-    def test_yz_etiketi(self):
-        os.environ["YZ_ETIKETI"] = "evet"
+    def test_yz_etiketi_kapatilabilir(self):
+        os.environ["YZ_ETIKETI"] = "hayir"
         kod, cikti = self.calis()
         self.assertEqual(kod, 0, cikti)
-        self.assertEqual(self.s.kaplar()[0][2].get("is_ai_generated"), "true")
+        self.assertNotIn("is_ai_generated", self.s.kaplar()[0][2])
 
     # --- otomatiğe dönüş (DONUS.md) ---
     def test_donus_elle_reel_ilk_satir_farkliysa_ikinci_reel_gider(self):

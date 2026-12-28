@@ -79,8 +79,9 @@ GEN, YUK = 1080, 1350
 KARE_EN_AZ, KARE_EN_COK = 2, 10
 ACIKLAMA_EN_COK = 2200
 ETIKET_EN_COK = 5
-# YZ açıklaması (Rıdvan 13 Kas 20:56 "evet"): Meta'nın "AI info" etiketi varsayılan kapalı; açıklamanın
-# son satırında bu cümle durur. YZ_ETIKETI=evet ise Meta etiketi de konur. Satır yoksa paylaşılmaz.
+# YZ açıklaması: Meta'nın "AI info" etiketi varsayılan AÇIK (Rıdvan 28 Ara 2026 "Instagram gönderilerinde yapay zeka
+# etiketini aç."; 13 Kas'taki "kapalı" kararının yerine). Yalnız YZ_ETIKETI=hayir kapatır (yz_etiketi). Açıklamanın son
+# satırında ayrıca bu cümle durur; satır yoksa paylaşılmaz.
 YZ_SATIRI = "Görseller temsilidir, yapay zekâ ile hazırlanmıştır."
 # Telif satırı (iş 50; Rıdvan 13 Kas 15:22, 15:38): açıklamanın sonunda, YZ satırının altında. Yoksa paylaşılmaz.
 TELIF_SATIRI = "Bu içerik Akşama Ne Var?™ sayfasına aittir. İzinsiz kopyalanamaz, başka sayfada yayımlanamaz."
@@ -115,6 +116,11 @@ class Dur(Exception):
 
 class Bitti(Exception):
     """Yapılacak iş yok; iş yeşil biter."""
+
+
+def yz_etiketi():
+    """Meta'nın yapay zekâ etiketi istensin mi: boşsa evet, yalnız YZ_ETIKETI=hayir kapatır (Rıdvan 28 Ara 2026)."""
+    return (os.environ.get("YZ_ETIKETI") or "").strip().lower() not in ("hayir", "hayır")
 
 
 def bilgi(m):
@@ -859,7 +865,7 @@ def kap_kur(d, son_zaman, video_sart=False):
         cocuklar.append(son_video)        # kapanış videosu en sonda
     hazir_bekle(cocuklar, son_zaman)
     prm = {"media_type": "CAROUSEL", "children": ",".join(cocuklar), "caption": d["aciklama"]}
-    if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
+    if yz_etiketi():
         prm["is_ai_generated"] = "true"
     kap = dayanikli("gönderi kabı", lambda: graph("POST", f"{IG_ID}/media", prm)["id"], son_zaman)
     hazir_bekle([kap], son_zaman)

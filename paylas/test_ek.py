@@ -79,7 +79,7 @@ class Deneme(unittest.TestCase):
         self.assertTrue(all(c["is_carousel_item"] == "true" and c["alt_text"] for c in cocuk))
         self.assertEqual(ana["media_type"], "CAROUSEL")
         self.assertEqual(ana["children"], "k1,k2,k3,k4")
-        self.assertNotIn("is_ai_generated", ana)
+        self.assertEqual(ana["is_ai_generated"], "true")        # varsayılan açık (Rıdvan 28 Ara 2026)
         self.assertEqual(self.s.yayin, ["k5"])
         self.assertIn(f"ek/{AD}", self.s.etiketler)
         # ikinci çalıştırma: kilit
@@ -153,11 +153,11 @@ class Deneme(unittest.TestCase):
         self.assertEqual(self.s.yayin, [])
         self.assertNotIn(f"ek/{AD}", self.s.etiketler)
 
-    def test_yz_etiketi(self):
+    def test_yz_etiketi_kapatilabilir(self):
         os.environ["KIP"] = "prova"
-        os.environ["YZ_ETIKETI"] = "evet"
+        os.environ["YZ_ETIKETI"] = "hayir"
         E.calistir(SABAH)
-        self.assertEqual(self.s.kaplar[4]["is_ai_generated"], "true")
+        self.assertNotIn("is_ai_generated", self.s.kaplar[4])
 
     def test_degisen_kare_onaysiz(self):
         gecici = pathlib.Path(tempfile.mkdtemp())

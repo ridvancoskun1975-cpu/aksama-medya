@@ -130,7 +130,7 @@ def kap_kur(d, son):
     kayit = os.environ.get("GITHUB_SHA") or "main"
     if len(d["kareler"]) == 1:
         prm = {"image_url": adres(d["ad"], d["kareler"][0], kayit), "caption": d["aciklama"], "alt_text": d["alt"][0]}
-        if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
+        if P.yz_etiketi():
             prm["is_ai_generated"] = "true"
         kap = P.dayanikli("gönderi kabı", lambda: P.graph("POST", f"{P.IG_ID}/media", prm)["id"], son)
         P.hazir_bekle([kap], son)
@@ -141,7 +141,7 @@ def kap_kur(d, son):
         cocuklar.append(P.dayanikli("kare kabı", lambda prm=prm: P.graph("POST", f"{P.IG_ID}/media", prm)["id"], son))
     P.hazir_bekle(cocuklar, son)
     prm = {"media_type": "CAROUSEL", "children": ",".join(cocuklar), "caption": d["aciklama"]}
-    if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
+    if P.yz_etiketi():
         prm["is_ai_generated"] = "true"
     kap = P.dayanikli("gönderi kabı", lambda: P.graph("POST", f"{P.IG_ID}/media", prm)["id"], son)
     P.hazir_bekle([kap], son)

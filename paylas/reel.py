@@ -331,8 +331,9 @@ def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI
     ses = muzik_adi(video)
     if ses:
         prm["audio_name"] = ses
-    if (os.environ.get("YZ_ETIKETI") or "hayir").strip().lower() == "evet":
+    if P.yz_etiketi():
         prm["is_ai_generated"] = "true"
+        P.bilgi("Reel kabı yapay zekâ etiketiyle isteniyor (YZ etiketi açık).")
 
     kap, boy = video_kabi(prm, video, son)
     if kip != "yayin":

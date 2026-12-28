@@ -334,7 +334,9 @@ class PaylasimDenemesi(unittest.TestCase):
         kaplar = [i for i in S.ig_yazmalari() if i[1].endswith("/media")]
         self.assertEqual(len(kaplar), 9)
         self.assertEqual(kaplar[-1][2]["caption"], ACIKLAMA.strip())
-        self.assertNotIn("is_ai_generated", kaplar[-1][2])        # Meta etiketi varsayılan kapalı
+        self.assertEqual(kaplar[-1][2]["is_ai_generated"], "true")        # Meta etiketi varsayılan açık (Rıdvan 28 Ara 2026)
+        self.assertTrue(all("is_ai_generated" not in k[2] for k in kaplar[:-1]))        # yalnız gönderi kabında, karelerde değil
+        self.assertIn("(YZ etiketi açık)", self.gunluk)
         self.assertEqual(len(kaplar[-1][2]["children"].split(",")), 8)
 
     def test_alt_metin_karelere_gider(self):
@@ -345,9 +347,15 @@ class PaylasimDenemesi(unittest.TestCase):
         gun_kur(BUGUN, alt=["eksik"])
         self.assertIn("alt_metinler", self.calistir(saat="20:00", ayar="prova"))
 
-    def test_yz_etiketi_acilabilir(self):
-        self.calistir(saat="20:00", ayar="prova", yz="evet")
-        self.assertEqual(S.ig_yazmalari()[-1][2]["is_ai_generated"], "true")
+    def test_yz_etiketi_yalniz_hayir_kapatir(self):
+        for yz, acik in (("evet", True), (" ", True), ("Evet", True), ("hayir", False), ("Hayır", False)):
+            self.kap_kayit.clear()        # önceki turun hazır gönderisi kullanılmasın, kap yeniden kurulsun
+            once = len(S.ig_yazmalari())
+            self.assertEqual(self.calistir(saat="20:00", ayar="prova", yz=yz), "tamam", yz)
+            yeni = S.ig_yazmalari()[once:]
+            self.assertEqual(yeni[-1][2]["media_type"], "CAROUSEL", yz)
+            self.assertEqual(yeni[-1][2].get("is_ai_generated"), "true" if acik else None, yz)
+            self.assertEqual("(YZ etiketi açık)" in self.gunluk, acik, yz)
 
     def test_yz_satiri_yoksa_paylasmaz(self):
         gun_kur(BUGUN, aciklama="Bugün ne pişireyim? Menü.\n\n#akşamanevar\n")

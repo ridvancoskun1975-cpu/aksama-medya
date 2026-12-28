@@ -40,7 +40,7 @@ Elle başlatırken "zaman" seçilebilir: `sabah` (paylaşım) ya da `aksam` (yar
 | `BOT_OKUMA` | Secret | İnce GitHub anahtarı: yalnız `aksama-bot`, yalnız Contents: Read-only |
 | `GEMINI_API_KEY` | Secret | AI Studio "aksamanevar" anahtarı; yalnız görsel üretimi işi kullanır. Bir kez konur, sohbete yazılmaz |
 | `PAYLASIM_KIPI` | Variable | `kontrol` / `prova` / `yayin` (gerçek paylaşım Rıdvan'ın onayıyla açılır) |
-| `YZ_ETIKETI` | Variable | Boş ya da `hayir`: Meta "AI info" etiketi yok (Rıdvan 13 Kas 20:56); `evet`: etiket konur. YZ açıklaması her durumda açıklamanın son satırında: "Görseller temsilidir, yapay zekâ ile hazırlanmıştır." Bu satır yoksa paylaşılmaz |
+| `YZ_ETIKETI` | Variable | Boş ya da `evet`: Meta "AI info" etiketi konur (Rıdvan 28 Ara 2026: "Instagram gönderilerinde yapay zeka etiketini aç."); yalnız `hayir` kapatır. YZ açıklaması her durumda açıklamanın son satırında: "Görseller temsilidir, yapay zekâ ile hazırlanmıştır." Bu satır yoksa paylaşılmaz |
 | Pages | Ayar | Settings → Pages → Source: GitHub Actions |
 
 ## Görsel üretimi

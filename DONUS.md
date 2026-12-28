@@ -82,7 +82,7 @@ Kodun kullandığı uçlar (Graph API `v26.0`, anahtar `IG_TOKEN`). Sahte sunucu
 
 - **İzinler:** kod yalnız `instagram_content_publish`'i denetler ve izin yoksa durur. Okuma için `instagram_basic` gerekir. Başka hangi izinlerin gerektiği anahtarın türüne bağlıdır (belirsiz). Kontrol işinin günlüğündeki "izinler:" satırına bakılır.
 - **Anahtar:** kısıtlama işletme portföyüne geldi. Anahtar o portföyün sistem kullanıcısına aitse geçersizleşmiş ya da izni düşmüş olabilir (belirsiz). Kontrol işi `debug_token` ile gösterir: geçersizse durur, süresine 14 günden az kaldıysa uyarır. Anahtarın yenilenmesi Meta tarafındadır ve yalnız **Rıdvan** yapar; Claude Meta sitelerinde işlem yapmaz.
-- **Graph sürümü** `v26.0`'ın hâlâ geçerli olduğunu kontrol işinin ilk isteği gösterir. `YZ_ETIKETI=evet` ise `is_ai_generated` parametresi gider (belirsiz: dönüşte hâlâ destekleniyor mu).
+- **Graph sürümü** `v26.0`'ın hâlâ geçerli olduğunu kontrol işinin ilk isteği gösterir. `YZ_ETIKETI` `hayir` değilse `is_ai_generated` parametresi gider (28 Ara 2026'dan beri varsayılan açık).
 - **GitHub tarafı:**
   - `BOT_OKUMA` ince anahtarının (yalnız `aksama-bot`, Contents: Read) süresi dolmuşsa kontrol işi 401/403 ile durur.
   - Pages kaynağı "GitHub Actions" olmalı; bunu prova gösterir.
