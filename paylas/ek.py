@@ -212,6 +212,12 @@ def calistir(simdi=None, aksam=False):
         if aksam and kip == "yayin" and simdi.date().isoformat() == json.loads((k / "ek.json").read_text(encoding="utf-8")).get("tarih") \
                 and simdi.strftime("%H:%M") < saat:
             P.uyu((dt.datetime.combine(simdi.date(), dt.time.fromisoformat(saat), IST) - simdi).total_seconds())
+        if kip == "yayin":
+            try:
+                P.fren_denetle()
+            except P.Bitti as e:
+                ozet(f"Yapılacak iş yok: {e}")
+                return sonuc
         sonuc.append((k.name, bir_ek(k, kip, simdi)))
     if not sonuc:
         ozet("Ek gönderi yok.")

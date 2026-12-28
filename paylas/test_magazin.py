@@ -37,10 +37,13 @@ class Temel(unittest.TestCase):
         self.s = s = Sahte()
         self.etiketler = {f"paylasildi/{GUN}"}
         self.an = dt.datetime(2027, 1, 2, 20, 26, tzinfo=R.IST)
-        self.eski = [(m, a, getattr(m, a)) for m, a in ((P, "graph"), (P, "uyu"), (P, "zaman"), (P, "simdi"), (P, "TOKEN"), (P, "uyari"), (R, "ham_yukle"),
+        self.eski = [(m, a, getattr(m, a)) for m, a in ((P, "graph"), (P, "uyu"), (P, "zaman"), (P, "simdi"), (P, "TOKEN"), (P, "uyari"), (P, "ayar_oku"), (R, "ham_yukle"),
                                                        (R, "etiket_yaz"), (R, "etiket_var"), (R, "cikti"), (H, "etiket_var"), (H, "etiket_yaz"), (E, "KOK"))]
         self.addCleanup(lambda: [setattr(*x) for x in self.eski])
         P.graph, P.simdi, P.zaman, P.TOKEN, P.uyari = s.graph, lambda: self.an, lambda: s.saat, "x", lambda m: None
+
+        self.ayar = {"ELLE_DONEM": False}
+        P.ayar_oku = lambda: self.ayar
 
         def uyu(sn):
             s.saat += sn
@@ -157,6 +160,24 @@ class Magazin(Temel):
         self.an = self.an.replace(hour=8, minute=30)
         self.calis("gerek")
         self.assertEqual(self.cik["gerek"], "hayir")
+
+    def test_acil_fren_her_adimda_durdurur(self):
+        self.ayar["ELLE_DONEM"] = True
+        self.assertEqual(self.calis("gerek")[0], 0)
+        self.assertNotIn("gerek", self.cik)                       # çıktı yok: sonraki adımlar çalışmaz
+        kod, c = self.calis()
+        self.assertEqual((kod, self.s.yayinlar()), (0, []))
+        self.assertIn("Acil fren", c)
+        self.assertNotIn(f"magazin/{GUN}", self.etiketler)
+
+    def test_acil_fren_beklerken_cekilirse_de_durdurur(self):
+        eski = P.uyu
+
+        def uyu(sn):
+            eski(sn)
+            self.ayar["ELLE_DONEM"] = True
+        P.uyu = uyu
+        self.assertEqual((self.calis()[0], self.s.yayinlar()), (0, []))
 
     def test_sessiz_reel_paylasilmaz(self):
         self.bolum(ses=())

@@ -330,6 +330,31 @@ def gh_oku(yol, ham=True):
         uyu(10)
 
 
+# ---------- Acil fren ----------
+# Rıdvan 28 Ara 2026 ("A": 3 ay ellemeden otomatik paylaşım). Google'ın okuduğu ayar.json'daki "ELLE_DONEM": true yalnız Google'ı
+# durduruyordu; GitHub'ın yedeği ve başlamış iş yine paylaşabilirdi. Artık her paylaşım yolu aynı freni paylaşmadan hemen önce okur.
+def ayar_oku():
+    """aksama-bot dis-tetik/ayar.json (sözlük); okunamazsa ya da yoksa None."""
+    if not BOT_OKUMA:
+        return None
+    try:
+        v = gh_oku("dis-tetik/ayar.json")
+        a = json.loads(v.decode("utf-8")) if v else None
+        return a if isinstance(a, dict) else None
+    except (Dur, ValueError) as e:
+        uyari(f"Ayar dosyası okunamadı: {str(e)[:120]}")
+        return None
+
+
+def fren_denetle():
+    """Fren çekiliyse Bitti. Okunamazsa paylaşım sürer (günlük paylaşım bir okuma hatası yüzünden durmaz)."""
+    a = ayar_oku()
+    if a is None:
+        uyari("Acil fren okunamadı; çekili değil sayıldı.")
+    elif a.get("ELLE_DONEM") is True:
+        raise Bitti("Acil fren çekili (aksama-bot dis-tetik/ayar.json, ELLE_DONEM); paylaşılmadı.")
+
+
 def gun_indir(tarih, hedef):
     """Günün klasörünü indirir. Döner: paylasim.json içeriği ya da None (klasör/dosya yok)."""
     p = gh_oku(f"gunler/{tarih}/paylasim.json")
@@ -547,6 +572,9 @@ def hazirla():
                       "Menü sonraki takvime alınmalı.")
     elif etiket_var(tarih):
         bilgi("Not: bu tarihin kayıt etiketi var (paylaşılmış).")
+
+    if kip == "yayin":
+        fren_denetle()
 
     anahtar_denetle()
     pay_denetle()
@@ -902,6 +930,7 @@ def yayinla():
     hedefi_bekle(tarih)
     if simdi().time() >= SAAT_SON:
         raise Dur(f"Saat {SAAT_SON:%H:%M}'ı geçti; paylaşılmadı.")
+    fren_denetle()                        # 08:20 ile 09:00 arasında çekilmiş olabilir
     if etiket_var(tarih):
         raise Bitti("Bugünün gönderisi zaten paylaşılmış (kayıt etiketi var).")
     ilk = ilk_satir(d["aciklama"])

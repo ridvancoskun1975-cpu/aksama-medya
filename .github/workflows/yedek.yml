@@ -1,0 +1,65 @@
+# Yedek başlatıcı ve nabız (Rıdvan 28 Ara 2026: 3 ay ellemeden otomatik paylaşım için "A"; "hesaplarımız hareketsizlikten kapanmasın").
+# Asıl başlatıcı Google'dır; bu iş yalnız bakar, gönderi ya da akşam videosu çıkmadıysa ilgili işi başlatır (paylas/yedek.py).
+# Neden ayrı dosya: saati olan iş akışını GitHub 60 gün sessizlikte kapatabilir; paylas.yml ve magazin.yml'de saat olmadığı için onlar kapanmaz.
+# Neden her saat: GitHub'ın saati bu depoda 6,5–7,7 saat geç çalışıyor (22–27 Ara 2026) ve süresi değişebilir. Pencereye düşmeyen iş birkaç
+# saniyede çıkar. Açık depo: dakika ücretsiz. Kendisi hiçbir şey paylaşmaz.
+name: Yedek
+run-name: "Yedek · ${{ inputs.is || 'saat' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      is:
+        description: "bak = çıkmadıysa başlat; nabiz = depo sessizse kayıt yaz; deneme = paylaşmadan yetkileri dene"
+        type: choice
+        options: [bak, nabiz, deneme]
+        default: bak
+      nabiz_gun:
+        description: "nabiz: son kayıt bu kadar gün eskiyse yaz (0 = şimdi yaz, deneme için)"
+        type: string
+        default: "20"
+  schedule:
+    - cron: "17 20-23 * * *"      # sabah penceresi (08:46–10:50 İstanbul) için, gece boyunca her saat
+    - cron: "17 0-7 * * *"
+    - cron: "17 8-18 * * 2,6"     # akşam penceresi (20:36–21:40), yalnız video günleri: salı ve cumartesi
+
+permissions: {}
+
+concurrency:
+  group: yedek
+  cancel-in-progress: false
+
+jobs:
+  yedek:
+    name: Yedek
+    if: github.repository == 'ridvancoskun1975-cpu/aksama-medya'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 100            # pencereden önce gelen iş en çok 76 dk bekler
+    permissions:
+      actions: write                # iş başlatma, hareketsizlikten kapanan iş akışını açma
+      contents: write               # nabız kaydı
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BOT_OKUMA: ${{ secrets.BOT_OKUMA }}
+      KIP_AYARI: ${{ vars.PAYLASIM_KIPI }}
+      NABIZ_GIRDI: ${{ inputs.nabiz_gun }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Nabız
+        if: inputs.is == '' || inputs.is == 'nabiz'
+        continue-on-error: ${{ inputs.is == '' }}     # nabız hatası yedeği durdurmaz
+        timeout-minutes: 5
+        run: python3 paylas/yedek.py nabiz
+
+      - name: Çıkmadıysa başlat
+        if: inputs.is == '' || inputs.is == 'bak'
+        timeout-minutes: 90
+        run: python3 paylas/yedek.py bak
+
+      - name: Deneme (paylaşmaz)
+        if: inputs.is == 'deneme'
+        timeout-minutes: 5
+        run: python3 paylas/yedek.py deneme

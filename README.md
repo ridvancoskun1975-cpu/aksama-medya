@@ -11,7 +11,7 @@ Herkese açık depodur: yalnız paylaşım kodu durur. Menüler, tarifler ve sı
 
 **Kesintisiz paylaşım (13 Kas 2026):** her akşam 20:00'de yarının gönderisi Instagram'a yüklenir ama paylaşılmaz; kimliği `kap/<tarih>` etiketine yazılır. Sorun varsa akşamdan görülür. Sabah iş bu hazır gönderiyi yalnız paylaşır; içerik akşamdan sonra değiştiyse ya da hazırlık yoksa her şeyi sabah yapar. Paylaşım çıkmadıysa Google 09:10, 09:40, 11:40, 14:40 ve 17:40'ta işi yeniden başlatır; iş 11:00'e kadar paylaşır; sonra o günün gönderisi atlanır (Rıdvan 21 Ara 2026: "o günkü paylaşım zaten öğlen saat 11 i geçtikten sonra gereksiz hale geliyor."). 11:40 ve sonraki nöbetler paylaşamaz, yalnız uyarır.
 
-1. Google Apps Script "Akşama dış tetik" 08:15–08:45 arasında işi başlatır. GitHub'ın kendi saati yalnız yedektir: 09:05 ve 12:05 (Rıdvan 17 Kas 10:24: "günlük paylaşım mutlaka çıkmalı. İptal edilme diye bir şey olamaz."; 10:29: "yedek aç"); Google çalıştıysa yedek iş etiketi görüp çıkar. Reel işini de Google başlatır (09:20).
+1. Google Apps Script "Akşama dış tetik" 08:15–08:45 arasında işi başlatır. Yedek başlatıcı ayrı iştir (aşağıda "Yedek, nabız ve acil fren"; Rıdvan 17 Kas 10:24: "günlük paylaşım mutlaka çıkmalı. İptal edilme diye bir şey olamaz."; 10:29: "yedek aç"). Reel işini de Google başlatır (09:20).
 2. `hazirla`: kip ve tarih; kayıt etiketi (kilit 1); anahtar ve hesap adı kilidi (`aksama.ne.var` değilse durur); günün klasörü; denetim (onay, içerik özeti, kare biçimi, açıklama, etiket sayısı).
 3. Kareler Pages'e çıkar; yayında olduğu denetlenir.
 4. `yayinla`: Instagram kapları (kare başına alt metin; ilk kare müzikli kapak videosu, aşağıda); 09:00 beklenir; Instagram'daki bugünkü gönderilere bakılır (kilit 2); paylaşılır; `paylasildi/<tarih>` etiketi yazılır.
@@ -47,8 +47,16 @@ Elle başlatırken "zaman" seçilebilir: `sabah` (paylaşım) ya da `aksam` (yar
 
 `gorsel.yml` ve `paylas/gorsel_uret.py`: `aksama-bot`'un verilen dalında görseli olmayan tarifler için Gemini ile görsel üretir (ücretli; her çalıştırmadan önce Rıdvan'ın onayı). Elle başlatılır, saati yoktur, 08:00–09:20 arasında çalışmaz, bir seferde en çok 40 görsel. Instagram'a ve depolara yazmaz; görseller 1 günlük esere (`gorseller`) konur. Dosya adı tarif adının özetidir (`gorsel_uret.kod`), yemek adı günlüğe yazılmaz.
 
+## Yedek, nabız ve acil fren (Rıdvan 28 Ara 2026: 3 ay ellemeden otomatik paylaşım için "A")
+
+- **Yedek** (`yedek.yml`, `paylas/yedek.py bak`): Google'dan bağımsızdır. 08:46–10:50 arasında günün gönderisi çıkmadıysa ve süren iş yoksa Paylaşım işini, 20:36–21:40 arasında o günün videosu çıkmadıysa Magazin işini başlatır; kendisi hiçbir şey paylaşmaz. Google hiç başlatmadıysa kırmızı biter (GitHub e-posta atar). GitHub'ın saati bu depoda 22–27 Ara 2026'da her gün 6,5–7,7 saat geç çalıştığı için iş gece boyunca her saat istenir; pencereye düşmeyen birkaç saniyede çıkar.
+- **Saat yalnız `yedek.yml`'dedir.** Açık depoda 60 gün kayıt olmazsa GitHub saati olan iş akışını kapatır; kapalı iş akışını Google da başlatamaz. `paylas.yml` ve `magazin.yml`'e saat eklenmez (sınama denetler).
+- **Nabız** (`paylas/yedek.py nabiz`; Rıdvan: "Hesaplarımız hareketsizlikten kapanmasın diye"): depoda 20 gündür kayıt yoksa `nabiz.txt`'ye küçük bir kayıt düşer (08:00–11:00 dışında); hareketsizlikten kapanmış iş akışını geri açar. Bilerek kapatılana (`disabled_manually`) dokunmaz.
+- **Acil fren:** `aksama-bot` `dis-tetik/ayar.json` `"ELLE_DONEM": true`. Google, yedek, Paylaşım (09:00'dan hemen önce de), Magazin ve öneri gönderisi bu ayarı okur; çekiliyse hiçbiri paylaşmaz. Okunamazsa paylaşım sürer, uyarı yazılır.
+- Paylaşmadan deneme: `yedek.yml`, `is: deneme` (freni okur, Paylaşım işini kontrol kipinde başlatır).
+
 ## Deneme
 
 `python3 paylas/test_gorsel_uret.py` — görsel üretimi, sahte Gemini ile (ücret yok).
 
-`python3 paylas/test_paylas.py -v` — sahte Instagram, sahte GitHub ve sahte saatle 41 durum (akşam hazırlığı ve YZ satırı dâhil) (Pillow gerekir). Gerçek hesaba bir şey gitmez. Öbürleri: `paylas/test_reel.py`, `paylas/test_hikaye.py`, `paylas/test_ek.py` (dosya dosya çalıştırılır).
+`python3 paylas/test_paylas.py -v` — sahte Instagram, sahte GitHub ve sahte saatle 41 durum (akşam hazırlığı ve YZ satırı dâhil) (Pillow gerekir). Gerçek hesaba bir şey gitmez. Öbürleri: `paylas/test_reel.py`, `paylas/test_hikaye.py`, `paylas/test_ek.py`, `paylas/test_yedek.py` (dosya dosya çalıştırılır).

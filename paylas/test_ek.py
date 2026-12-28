@@ -49,6 +49,8 @@ class Deneme(unittest.TestCase):
     def setUp(self):
         self.s = Sahte()
         self.eski = (P.graph, H.etiket_var, H.etiket_yaz, P.uyu, E.ozet, P.uyari)
+        self.addCleanup(setattr, P, "ayar_oku", P.ayar_oku)
+        P.ayar_oku = lambda: {"ELLE_DONEM": False}
         P.graph = self.s.graph
         H.etiket_var = lambda ad: ad in self.s.etiketler
         H.etiket_yaz = lambda ad, m: self.s.etiketler.add(ad) or True
@@ -96,6 +98,15 @@ class Deneme(unittest.TestCase):
         self.s.etiketler.clear()
         self.assertEqual(E.calistir(SABAH), [(AD, "sabah-yok")])
         self.assertEqual(self.s.kaplar, [])
+
+    def test_acil_fren_cekiliyse_paylasilmaz(self):
+        yazilar = []
+        E.ozet = yazilar.append
+        P.ayar_oku = lambda: {"ELLE_DONEM": True}
+        os.environ["KIP"] = "yayin"
+        self.assertEqual(E.calistir(SABAH), [])
+        self.assertEqual((self.s.kaplar, self.s.yayin), ([], []))
+        self.assertTrue(any("Acil fren" in y for y in yazilar))
 
     def test_saat_disinda_calismaz(self):
         os.environ["KIP"] = "yayin"

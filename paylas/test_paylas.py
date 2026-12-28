@@ -273,6 +273,47 @@ class PaylasimDenemesi(unittest.TestCase):
         self.assertNotIn("bot-anahtar", self.gunluk)
         return sonuc
 
+    # --- acil fren (Rıdvan 28 Ara 2026: 3 ay ellemeden otomatik; "durdur" denince bütün yollar durur) ---
+    def ayar_yaz(self, metin):
+        y = S.gunler.parent / "dis-tetik" / "ayar.json"
+        y.parent.mkdir(exist_ok=True)
+        y.write_text(metin, encoding="utf-8")
+        self.addCleanup(y.unlink, missing_ok=True)
+
+    def test_fren_cekiliyse_hicbir_sey_gitmez(self):
+        self.ayar_yaz('{"ELLE_DONEM": true}')
+        self.assertIn("Acil fren", self.calistir(saat="08:20"))
+        self.assertIn("Acil fren", self.calistir(saat="20:00", asama="aksam"))
+        self.assertEqual(S.ig_yazmalari(), [])
+        self.assertEqual(self.etiketler, set())
+
+    def test_fren_beklerken_cekilirse_paylasilmaz(self):
+        self.ayar_yaz('{"ELLE_DONEM": false}')
+        eski = paylas.hedefi_bekle
+        self.addCleanup(setattr, paylas, "hedefi_bekle", eski)
+
+        def bekle(t):
+            eski(t)
+            self.ayar_yaz('{"ELLE_DONEM": true}')
+        paylas.hedefi_bekle = bekle
+        self.assertIn("Acil fren", self.calistir(saat="08:20"))
+        self.assertEqual(S.yayinlar(), [])
+        self.assertEqual(self.etiketler, set())
+
+    def test_fren_bos_bozuk_ya_da_yoksa_paylasim_surer(self):
+        for metin in ('{"ELLE_DONEM": false}', '{"ELLE_DONEM": "true"}', "bozuk{", "[]", None):
+            with self.subTest(metin=metin):
+                self.setUp()
+                if metin is not None:
+                    self.ayar_yaz(metin)
+                self.assertEqual(self.calistir(saat="08:20"), "tamam")
+                self.assertEqual(len(S.yayinlar()), 1)
+
+    def test_fren_prova_ve_kontrolu_durdurmaz(self):
+        self.ayar_yaz('{"ELLE_DONEM": true}')
+        self.assertEqual(self.calistir(saat="20:00", ayar="prova"), "tamam")
+        self.assertEqual(S.yayinlar(), [])
+
     # --- kipler ---
     def test_kontrol_instagrama_yazmaz(self):
         r = self.calistir(saat="20:00", ayar="kontrol")

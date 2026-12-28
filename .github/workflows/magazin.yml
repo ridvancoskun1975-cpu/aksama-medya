@@ -30,10 +30,12 @@ jobs:
     name: Magazin
     # Kilit 25 Ara 2026'da kalktı (Rıdvan 20:22: "Hepsini onaylıyorum. Hepsi uygun."; 3. madde: otomatik paylaşım açılsın, önce deneme).
     if: github.repository == 'ridvancoskun1975-cpu/aksama-medya'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04   # sabit sürüm: ubuntu-latest kendiliğinden yeni sürüme geçer
     timeout-minutes: 75
     permissions:
       contents: write     # kayıt etiketi magazin/<tarih> ve ek/<ad>
+    env:
+      BOT_OKUMA: ${{ secrets.BOT_OKUMA }}   # acil fren (aksama-bot dis-tetik/ayar.json) paylaşmadan önce okunur
     steps:
       - uses: actions/checkout@v7
         with:

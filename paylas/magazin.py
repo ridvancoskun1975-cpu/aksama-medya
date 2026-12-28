@@ -56,6 +56,7 @@ def gerek():
         if R.etiket_var(f"magazin/{tarih}") and not R.etiket_var(f"hikaye-kaldi/{tarih}"):
             R.ozet(f"{tarih} magazin reeli zaten paylaşılmış.")
             return R.cikti("gerek", "hayir")
+        P.fren_denetle()
     R.cikti("gerek", "evet")
 
 
@@ -141,6 +142,7 @@ def paylas():
             P.uyu(bekle)
         if P.simdi().time() >= ARALIK[1]:
             raise P.Dur(f"{ARALIK[1]:%H:%M} geçti; magazin reeli bugün paylaşılmadı.")
+        P.fren_denetle()
     if not d["ozel_tarif"]:
         return R.gonder(tarih_yazi, tarih, d["aciklama"], video, kip, onek="magazin", kapak_ms=0)
     try:
