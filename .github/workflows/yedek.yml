@@ -21,7 +21,7 @@ on:
   schedule:
     - cron: "17 20-23 * * *"      # sabah penceresi (08:46–10:50 İstanbul) için, gece boyunca her saat
     - cron: "17 0-7 * * *"
-    - cron: "17 8-18 * * 2,6"     # akşam penceresi (20:36–21:40), yalnız video günleri: salı ve cumartesi
+    - cron: "17 8-18 * * 1-3,6"   # akşam penceresi (20:36–21:40), video günleri: salı, cumartesi; pazartesi ve çarşamba bayram videoları için (8–10 Mart 2027)
 
 permissions: {}
 
