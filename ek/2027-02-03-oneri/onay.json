@@ -1,0 +1,21 @@
+{
+  "kareler": [
+    "kareler/01-kapak.jpg",
+    "kareler/02-2027-02-08.jpg",
+    "kareler/03-2027-02-09.jpg",
+    "kareler/04-2027-02-10.jpg",
+    "kareler/05-2027-02-11.jpg",
+    "kareler/06-2027-02-12.jpg",
+    "kareler/07-2027-02-13.jpg",
+    "kareler/08-2027-02-14.jpg",
+    "kareler/09-site.jpg"
+  ],
+  "aciklama": "aciklama.txt",
+  "ozet": "b2221a52e26a0dfdacda0a44530f57bd648f3f7a77a048bc9b4a0f1921158300",
+  "onay": {
+    "soz": "Rıdvan 29 Ara 2026 ~06:00: \"Uygun\" (dokuz karenin toplu görseli, günü ve saati görülerek; önce \"2,3,4\")",
+    "kayit": "2026-12-29T03:47:26+00:00",
+    "ozet": "b2221a52e26a0dfdacda0a44530f57bd648f3f7a77a048bc9b4a0f1921158300"
+  },
+  "_not": "aksama-bot/tanitim/iftar-ilk-hafta/paylasim.json'daki onayın aynısı. Kareler ya da açıklama değişirse özet tutmaz, paylaşılmaz."
+}
