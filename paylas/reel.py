@@ -293,9 +293,12 @@ def hafiflet(video, genislik, kare):
 
 def boylar(video):
     """Denenecek boylar, en iyisi önce: [(dosya, (genişlik, kare) ya da None)]. Yanında hazir.json varsa takım önceden çizilmiştir (paylas/magazin.py
-    hazir): yalnız var olan boylar denenir, bu makinede ffmpeg gerekmez."""
+    hazir): yalnız var olan boylar denenir, en iyisi iki kez; bu makinede ffmpeg gerekmez."""
     hepsi = [(video, None)] + [(video.with_name(f"{video.stem}-{g}.mp4"), (g, k)) for g, k in HAFIF]
-    return [b for b in hepsi if b[0].is_file()] if (video.parent / "hazir.json").is_file() else hepsi
+    if not (video.parent / "hazir.json").is_file():
+        return hepsi
+    var = [b for b in hepsi if b[0].is_file()]
+    return var[:1] + var
 
 
 def video_kabi(prm, video, son, ad="reel"):
@@ -319,7 +322,8 @@ def video_kabi(prm, video, son, ad="reel"):
                 if not getattr(h, "islenemedi", False) or basamak[0] == len(sira) - 1:
                     raise
                 basamak[0] += 1
-                P.uyari("Yükleme sunucusu videoyu işleyemedi; %d p, saniyede %d kare kopyasıyla yeniden." % sira[basamak[0]][1])
+                boy = sira[basamak[0]][1]
+                P.uyari("Yükleme sunucusu videoyu işleyemedi; " + ("%d p, saniyede %d kare kopyasıyla" % boy if boy else "tam boy") + " yeniden.")
 
     kap = P.dayanikli(f"{ad} kabı ve yükleme", kur_ve_yukle, son)
     kap_bekle(kap, son)
