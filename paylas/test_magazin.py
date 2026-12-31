@@ -258,6 +258,103 @@ class OzelTarif(Temel):
         self.assertEqual(len(self.s.yayinlar()), 2)
 
 
+class HazirVideo(Temel):
+    """Önceden çizilmiş takım (aksama-bot hazir/<tarih> dalı): onaylı içerikle aynıysa kullanılır, değilse iş düşmez, video eskisi gibi çizilir."""
+    DOSYALAR = ("reel-720.mp4", "reel-648.mp4", "reel-540.mp4", "reel-hikaye-1.mp4", "reel-hikaye-1-720.mp4", "reel-hikaye-2-720.mp4")
+
+    def setUp(self):
+        super().setUp()
+        self.bolum(tarif="kuymak")
+        self.video.unlink()
+        self.video.with_suffix(".json").unlink()
+        self.kur()
+
+    def kur(self, dosyalar=DOSYALAR, **ek):
+        self.takim = self.d / "takim"
+        shutil.rmtree(self.takim, ignore_errors=True)
+        self.takim.mkdir()
+        for a in dosyalar:
+            (self.takim / a).write_bytes(a.encode())
+        p = json.loads((self.klasor / "paylasim.json").read_text(encoding="utf-8"))
+        h = {"tarih": GUN, "ozet": p["ozet"], "bolum": M.dosya_ozeti(self.klasor / "bolum.json"), "muzik": "Terrace In Paris",
+             "dosyalar": {a: {"sha256": M.dosya_ozeti(self.takim / a)} for a in dosyalar}, **ek}
+        (self.takim / "hazir.json").write_text(json.dumps(h), encoding="utf-8")
+
+    def hazirla(self):
+        sys.argv = ["magazin.py", "hazir", GUN, str(self.klasor), str(self.takim), str(self.video)]
+        c = io.StringIO()
+        with contextlib.redirect_stdout(c):
+            M.calistir("hazir")
+        return self.cik["hazir"]
+
+    def test_takim_ffmpegsiz_paylasilir(self):
+        eski = R.subprocess.run
+        self.addCleanup(setattr, R.subprocess, "run", eski)
+
+        def yasak(*a, **k):
+            raise AssertionError("ffmpeg çağrılmamalı")
+        self.assertEqual(self.hazirla(), "evet")
+        R.subprocess.run = yasak
+        yuklenen = []
+        asil = R.ham_yukle
+        R.ham_yukle = lambda adres, veri, b: yuklenen.append(veri) or asil(adres, veri, b)
+        self.assertEqual(self.calis()[0], 0)
+        self.assertEqual(yuklenen, [b"reel-720.mp4", b"reel-hikaye-1.mp4", b"reel-hikaye-2-720.mp4"])          # her birinin en iyi boyu
+        self.assertEqual(self.s.kaplar()[0][2]["audio_name"], "Terrace In Paris")
+        self.assertEqual(len(self.s.yayinlar()), 3)
+
+    def test_islenemeyen_boydan_bir_kucugune_iner(self):
+        self.hazirla()
+        yuklenen = []
+
+        def yukle(adres, veri, b):
+            yuklenen.append(veri)
+            if veri in (b"reel-720.mp4", b"reel-648.mp4"):
+                h = P.GraphHatasi(400, {"error": {"message": "işlenemedi", "is_transient": True}})
+                h.islenemedi = True
+                raise h
+            return {"success": True}
+        R.ham_yukle = yukle
+        kod, c = self.calis()
+        self.assertEqual((kod, yuklenen[:3]), (0, [b"reel-720.mp4", b"reel-648.mp4", b"reel-540.mp4"]))
+
+    def test_onaydan_sonra_degisen_bolumde_kullanilmaz(self):
+        self.kur(ozet="baska")
+        self.assertEqual(self.hazirla(), "hayir")
+        self.kur(bolum="baska")
+        self.assertEqual(self.hazirla(), "hayir")
+        self.assertFalse((self.video.parent / "hazir.json").exists())
+
+    def test_bozuk_eksik_ya_da_yabanci_dosyada_kullanilmaz(self):
+        (self.takim / "reel-540.mp4").write_bytes(b"yarim")
+        self.assertEqual(self.hazirla(), "hayir")
+        (self.takim / "reel-540.mp4").unlink()
+        self.assertEqual(self.hazirla(), "hayir")
+        self.kur(dosyalar=("reel-720.mp4",))          # tarif bölümü ama hikâyesi yok
+        self.assertEqual(self.hazirla(), "hayir")
+        self.kur(dosyalar=("reel-hikaye-1-720.mp4",))
+        self.assertEqual(self.hazirla(), "hayir")
+        self.kur(dosyalar=self.DOSYALAR + ("baska.mp4",))
+        self.assertEqual(self.hazirla(), "hayir")
+        (self.takim / "hazir.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.hazirla(), "hayir")
+        shutil.rmtree(self.takim)
+        self.assertEqual(self.hazirla(), "hayir")
+
+    def test_site_filmi_hikayesiz_takimla_cikar(self):
+        self.bolum(tur="site")
+        self.video.unlink()
+        self.kur(dosyalar=("reel.mp4", "reel-720.mp4"))
+        self.assertEqual((self.hazirla(), self.calis()[0], len(self.s.yayinlar())), ("evet", 0, 1))
+
+    def test_is_akisi_takim_yoksa_cizer(self):
+        t = (KOK / ".github" / "workflows" / "magazin.yml").read_text(encoding="utf-8")
+        self.assertEqual(t.count("steps.bak.outputs.var == 'evet' && steps.hazir.outputs.hazir != 'evet'"), 2)          # araçlar ve çizim
+        takim = t[t.index("id: takim"):t.index("- name: Araçlar")]
+        self.assertEqual(takim.count("continue-on-error: true"), 2)
+        self.assertIn("refs/heads/hazir/${{ steps.gerek.outputs.tarih }}", takim)
+
+
 class AksamEki(Temel):
     AD = "2027-01-oneri-1"
 

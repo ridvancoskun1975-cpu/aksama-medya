@@ -31,8 +31,10 @@ KOK = pathlib.Path(__file__).resolve().parent.parent
 DEPO = "ridvancoskun1975-cpu/aksama-medya"
 GH_TOKEN = os.environ.get("GH_TOKEN", "")
 # (en erken gelen beklesin, bakma saati, son): Google 08:15–08:45 ve 20:20–20:36 arasında başlatır; ondan önce bakılmaz.
+# Ölçüm (29–31 Ara 2026): sabah üç günün üçünde de pencereye bir çalışma düştü (10:22, 09:48, 09:47). Akşam ikide bir: 30 Aralık'ın çalışmaları
+# 18:18 ve 19:05'te geldi, 19:30 sınırından erken olduğu için çıktı. Bu yüzden akşam 17:30'dan sonra gelen, o akşam paylaşım varsa bekler.
 SABAH = (dt.time(7, 30), dt.time(8, 46), dt.time(10, 50))
-AKSAM = (dt.time(19, 30), dt.time(20, 36), dt.time(21, 40))
+AKSAM = (dt.time(17, 30), dt.time(20, 36), dt.time(21, 40))
 EN_COK_DUSEN = 3            # iş bugün bu kadar kez düştüyse yeniden başlatılmaz (Instagram'a boşuna yüklenilmez)
 NABIZ_GUN = 20              # GitHub sınırı 60 gün
 NABIZ_YASAK = (dt.time(8, 0), dt.time(11, 0))      # sabah paylaşımı sürerken main'e kayıt yazılmaz
@@ -105,15 +107,24 @@ def sabah(an):
     karar("Sabah gönderisi", "paylas.yml", {"kip": "otomatik", "zaman": "sabah"}, liste, "bu sabah paylaşım işini")
 
 
-def aksam(an):
+def aksam_bos(an):
+    """Bu akşam başlatılacak bir şey yoksa nedenini yazar, True döner (boşuna beklenmesin)."""
     gun = an.date().isoformat()
     ayar = P.ayar_oku() or {}
     if ayar.get("MAGAZIN_ACIK") is False:
-        return P.ozet("Akşam paylaşımları ayarda kapalı (MAGAZIN_ACIK).")
+        P.ozet("Akşam paylaşımları ayarda kapalı (MAGAZIN_ACIK).")
+        return True
     video = P.gh_oku(f"magazin/{gun}/paylasim.json") is not None and not H.etiket_var(f"magazin/{gun}")
     oneri = (KOK / "ek" / f"{gun}-oneri" / "ek.json").is_file() and not H.etiket_var(f"ek/{gun}-oneri")
     if not video and not oneri:
-        return P.ozet(f"{gun}: bu akşam bekleyen paylaşım yok.")
+        P.ozet(f"{gun}: bu akşam bekleyen paylaşım yok.")
+        return True
+    return False
+
+
+def aksam(an):
+    if aksam_bos(an):
+        return None
     liste = isler("magazin.yml", gun_bas(an, dt.time(20, 0)), ("Magazin · yayin",))
     karar("Akşam paylaşımı", "magazin.yml", {"kip": "yayin"}, liste, "bu akşam video işini")
 
@@ -126,6 +137,11 @@ def bak():
         if (os.environ.get("KIP_AYARI") or "").strip() != "yayin":
             return P.ozet("PAYLASIM_KIPI yayin değil; yedek bir şey başlatmaz.")
         if an.time() < bakis:
+            try:
+                if is_ is aksam and aksam_bos(an):
+                    return None
+            except P.Dur as e:          # okunamadıysa vazgeçilmez, bakma saatinde yeniden denenir
+                P.uyari(f"Ön bakış olmadı, bakma saati beklenecek: {e}")
             P.uyu((gun_bas(an, bakis) - an).total_seconds())
             an = P.simdi()
         P.fren_denetle()

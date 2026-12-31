@@ -9,18 +9,24 @@ parça); önce reel, sonra hikâye. Hikâye çıkmazsa hikaye-kaldi/<tarih> etik
 
   python3 paylas/magazin.py gerek                       tarih, kip ve saat uygun mu, magazin/<tarih> etiketi var mı
   python3 paylas/magazin.py bak <tarih> <bölüm>         o gün için onaylı bölüm var mı (aksama-bot/magazin/<tarih>)
+  python3 paylas/magazin.py hazir <tarih> <bölüm> <takım> <video>   önceden çizilmiş takım onaylı içerikle aynıysa yerine koyar
   python3 paylas/magazin.py paylas <tarih> <bölüm> <video>   Instagram'a reel (kip prova: yüklenir, paylaşılmaz)
 
-Video iş sırasında aksama-bot/uretim/magazin.py ile üretilir ve onaylı karelerle karşılaştırılır (--denetle). Müzik lisansı yalnız Meta
+Video önceden çizilir, aksama-bot'un hazir/<tarih> dalında durur (uretim/hazir_video.py; Rıdvan 28 Ara 2026: "A", 3 ay ellemeden otomatik
+paylaşım). Takım yoksa, bozuksa ya da onaylı içerikten sonra değişmişse eski yol: iş sırasında aksama-bot/uretim/magazin.py ile üretilir ve
+onaylı karelerle karşılaştırılır (--denetle). Müzik lisansı yalnız Meta
 ürünlerini kapsar: video açık adrese konmaz, eser olarak saklanmaz, doğrudan yüklenir (paylas/reel.py gonder).
 Onay: aksama-bot/magazin/<tarih>/paylasim.json; karelerin, ses kayıtlarının ve açıklamanın özeti onaydakiyle aynı olmalı.
 Sesi olmayan bölüm paylaşılmaz (Rıdvan 25 Ara 2026 20:22: "Ama bunların sesli olması gerekiyor.").
 Kilitler: magazin/<tarih> etiketi + Instagram'da aynı gün aynı ilk satırlı reel. Bölümü olmayan gün iş yeşil biter.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
+import re
+import shutil
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -91,10 +97,17 @@ def oku(klasor):
     return {"aciklama": metin, "saat": dt.time.fromisoformat(b.get("saat") or "20:30"), "ozel_tarif": bool(b.get("tarif"))}
 
 
+def hikaye_parcalari(video):
+    """Hikâye parçalarının tam boy adları, sırayla (hazır takımda uzun parçanın tam boyu olmayabilir, yalnız küçükleri vardır)."""
+    desen = re.compile(re.escape(video.stem) + r"-hikaye-([0-9])(-\d+)?\.mp4")
+    sira = {m[1] for y in video.parent.iterdir() if (m := desen.fullmatch(y.name))}
+    return [video.with_name(f"{video.stem}-hikaye-{n}.mp4") for n in sorted(sira)]
+
+
 def hikaye_koy(tarih_yazi, video, kip):
     """Reelin hikâye kopyaları sırayla. Müzik lisansı yüzünden açık adrese konmaz, reel gibi doğrudan yüklenir. Meta'nın sayfasında hikâye için
     açıklama ve YZ etiketi alanı yok: YZ notu kopyanın üstünde yazar (aksama-bot/uretim/magazin.py)."""
-    parcalar = sorted(video.parent.glob(f"{video.stem}-hikaye-[0-9].mp4"))
+    parcalar = hikaye_parcalari(video)
     if not parcalar:
         raise P.Dur("Hikâye kopyası yok.")
     son = P.zaman() + HIKAYE_DENEME
@@ -121,6 +134,51 @@ def bak():
     if d is None:
         R.ozet(f"{sys.argv[2]}: magazin bölümü yok.")
     R.cikti("var", "evet" if d else "hayir")
+
+
+TAKIM_ADI = re.compile(r"reel(-hikaye-[0-9])?(-(720|648|540))?\.mp4")
+
+
+def dosya_ozeti(yol):
+    return hashlib.sha256(yol.read_bytes()).hexdigest()
+
+
+def takim_sorunu(klasor, takim):
+    """Önceden çizilmiş takım bu onaylı bölümden mi ve dosyaları sağlam mı? Döner: sorun yazısı ya da None (sorunsuz)."""
+    try:
+        h = json.loads((takim / "hazir.json").read_text(encoding="utf-8"))
+        p = json.loads((klasor / "paylasim.json").read_text(encoding="utf-8"))
+        b = json.loads((klasor / "bolum.json").read_text(encoding="utf-8"))
+        if h["ozet"] != p["onay"]["ozet"] or h["bolum"] != dosya_ozeti(klasor / "bolum.json"):
+            return "takım çizildikten sonra bölüm değişmiş"
+        adlar = list(h["dosyalar"])
+        if not all(TAKIM_ADI.fullmatch(a) for a in adlar):
+            return "beklenmeyen dosya adı"
+        if not any(not a.startswith("reel-hikaye") for a in adlar) or (b.get("tarif") and not any(a.startswith("reel-hikaye-1") for a in adlar)):
+            return "reel ya da hikâye kopyası eksik"
+        for a in adlar:
+            if dosya_ozeti(takim / a) != h["dosyalar"][a]["sha256"]:
+                return f"{a} bozuk"
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return f"okunamadı ({type(e).__name__})"
+    return None
+
+
+def hazir():
+    """Hazır takımı videonun yerine koyar (çıktı hazir=evet). Sorun olursa iş düşmez: hazir=hayir, video eskisi gibi iş sırasında çizilir."""
+    klasor, takim, video = pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4]), pathlib.Path(sys.argv[5])
+    sorun = takim_sorunu(klasor, takim)
+    if sorun:
+        P.uyari(f"Hazır video kullanılamadı: {sorun}. Video şimdi çizilecek.")
+        return R.cikti("hazir", "hayir")
+    h = json.loads((takim / "hazir.json").read_text(encoding="utf-8"))
+    video.parent.mkdir(parents=True, exist_ok=True)
+    for a in h["dosyalar"]:
+        shutil.copy(takim / a, video.parent / a.replace("reel", video.stem, 1))
+    video.with_suffix(".json").write_text(json.dumps({"muzik": h.get("muzik")}, ensure_ascii=False), encoding="utf-8")
+    shutil.copy(takim / "hazir.json", video.parent / "hazir.json")          # reel.boylar: yalnız var olan boylar denenir
+    R.ozet(f"Hazır video kullanılıyor ({len(h['dosyalar'])} dosya).")
+    R.cikti("hazir", "evet")
 
 
 def paylas():
@@ -159,7 +217,7 @@ def paylas():
 
 def calistir(adim):
     try:
-        {"gerek": gerek, "bak": bak, "paylas": paylas}[adim]()
+        {"gerek": gerek, "bak": bak, "hazir": hazir, "paylas": paylas}[adim]()
     except P.Bitti as e:
         R.ozet(f"Yapılacak iş yok: {e}")
     except P.Dur as e:

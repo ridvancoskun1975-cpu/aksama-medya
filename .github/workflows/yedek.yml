@@ -34,7 +34,7 @@ jobs:
     name: Yedek
     if: github.repository == 'ridvancoskun1975-cpu/aksama-medya'
     runs-on: ubuntu-26.04
-    timeout-minutes: 100            # pencereden önce gelen iş en çok 76 dk bekler
+    timeout-minutes: 210            # akşam erken gelen iş, o akşam paylaşım varsa en çok 3 saat 6 dk bekler
     permissions:
       actions: write                # iş başlatma, hareketsizlikten kapanan iş akışını açma
       contents: write               # nabız kaydı
@@ -56,7 +56,7 @@ jobs:
 
       - name: Çıkmadıysa başlat
         if: inputs.is == '' || inputs.is == 'bak'
-        timeout-minutes: 90
+        timeout-minutes: 200
         run: python3 paylas/yedek.py bak
 
       - name: Deneme (paylaşmaz)

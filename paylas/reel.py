@@ -291,27 +291,40 @@ def hafiflet(video, genislik, kare):
     return yol
 
 
+def boylar(video):
+    """Denenecek boylar, en iyisi önce: [(dosya, (genişlik, kare) ya da None)]. Yanında hazir.json varsa takım önceden çizilmiştir (paylas/magazin.py
+    hazir): yalnız var olan boylar denenir, bu makinede ffmpeg gerekmez."""
+    hepsi = [(video, None)] + [(video.with_name(f"{video.stem}-{g}.mp4"), (g, k)) for g, k in HAFIF]
+    return [b for b in hepsi if b[0].is_file()] if (video.parent / "hazir.json").is_file() else hepsi
+
+
 def video_kabi(prm, video, son, ad="reel"):
     """Videoyu doğrudan yükler ve Instagram hazır edene dek bekler; işlenemezse küçük kopyalarla dener. Döner: (kap, boy yazısı)."""
-    basamak = [0]                      # 0 = tam boy; sonra HAFIF'in sırası. Geçici hatada aynı basamakta kalınır.
+    sira = boylar(video)
+    if not sira:
+        raise P.Dur(f"Video yok: {video}")
+    basamak = [0]                      # 0 = en iyi boy; sonra küçülerek. Geçici hatada aynı basamakta kalınır.
 
     def kur_ve_yukle():
         # Yükleme yarıda kalırsa yeni kap kurulur (eskisi 24 saatte kendiliğinden silinir).
         while True:
-            yol = video if basamak[0] == 0 else hafiflet(video, *HAFIF[basamak[0] - 1])
+            yol, boy = sira[basamak[0]]
+            if boy:
+                yol = hafiflet(video, *boy)
             r = P.graph("POST", f"{P.IG_ID}/media", prm)
             try:
                 yukle(r["id"], r.get("uri"), yol)
                 return r["id"]
             except P.GraphHatasi as h:
-                if not getattr(h, "islenemedi", False) or basamak[0] == len(HAFIF):
+                if not getattr(h, "islenemedi", False) or basamak[0] == len(sira) - 1:
                     raise
                 basamak[0] += 1
-                P.uyari("Yükleme sunucusu videoyu işleyemedi; %d p, saniyede %d kare kopyasıyla yeniden." % HAFIF[basamak[0] - 1])
+                P.uyari("Yükleme sunucusu videoyu işleyemedi; %d p, saniyede %d kare kopyasıyla yeniden." % sira[basamak[0]][1])
 
     kap = P.dayanikli(f"{ad} kabı ve yükleme", kur_ve_yukle, son)
     kap_bekle(kap, son)
-    return kap, "tam boy" if not basamak[0] else "%d p" % HAFIF[basamak[0] - 1][0]
+    boy = sira[basamak[0]][1]
+    return kap, "%d p" % boy[0] if boy else "tam boy"
 
 
 def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI_MS, izgara=False):
@@ -324,7 +337,7 @@ def gonder(tarih_yazi, tarih, metin, video, kip, onek="reel", kapak_ms=KAPAK_ANI
         if var:
             etiket_yaz(tarih_yazi, f"media {var} (Instagram'da önceden paylaşılmış bulundu)", onek)
             raise P.Bitti("Bugünün reel'i Instagram'da zaten var; yeniden paylaşılmadı.")
-    if not video.is_file() or video.stat().st_size == 0:
+    if not (sira := boylar(video)) or not sira[0][0].is_file() or sira[0][0].stat().st_size == 0:
         raise P.Dur(f"Video yok: {video}")
     prm = {"media_type": "REELS", "upload_type": "resumable", "caption": metin, "share_to_feed": "true" if izgara else AKISA_PAYLAS,
            "thumb_offset": str(kapak_ms)}

@@ -107,7 +107,7 @@ class Sabah(Temel):
         self.assertEqual(len(self.baslatilan()), 1)
 
     def test_pencere_disinda_hicbir_sey_yapmaz(self):
-        for s, d in ((3, 0), (7, 29), (10, 50), (12, 5), (15, 49), (16, 50), (19, 29), (21, 40), (23, 0)):
+        for s, d in ((3, 0), (7, 29), (10, 50), (12, 5), (15, 49), (16, 50), (17, 29), (21, 40), (23, 0)):
             self.an = self.an.replace(hour=s, minute=d)
             self.assertEqual(self.calis()[0], 0)
         self.assertEqual(self.istekler, [])
@@ -143,6 +143,28 @@ class Aksam(Temel):
         self.an = self.an.replace(hour=19, minute=35)
         self.calis()
         self.assertEqual((self.an.hour, self.an.minute), (20, 36))
+
+    def test_saatler_once_gelen_de_bekler_bos_aksamda_beklemez(self):
+        """30 Ara 2026: akşam çalışmaları 18:18 ve 19:05'te geldi, 19:30 sınırı yüzünden hiçbiri bakmadı."""
+        self.an = bas = self.an.replace(hour=18, minute=18)
+        self.assertEqual((self.calis()[0], self.baslatilan(), self.an), (0, [], bas))          # paylaşım yok: hemen çıkar
+        self.dosyalar.add(f"magazin/{GUN}/paylasim.json")
+        self.assertEqual((self.calis()[0], self.baslatilan()), (1, [("magazin.yml", {"kip": "yayin"})]))
+        self.assertEqual((self.an.hour, self.an.minute), (20, 36))
+
+    def test_on_bakis_okunamazsa_yine_bekler(self):
+        self.dosyalar.add(f"magazin/{GUN}/paylasim.json")
+        self.an = self.an.replace(hour=18, minute=18)
+        asil, sayac = P.gh_oku, []
+
+        def oku(*a, **k):
+            sayac.append(1)
+            if len(sayac) == 1:
+                raise P.Dur("Özel depoya ulaşılamadı")
+            return asil(*a, **k)
+        P.gh_oku = oku
+        self.addCleanup(setattr, P, "gh_oku", asil)
+        self.assertEqual((self.calis()[0], self.baslatilan()), (1, [("magazin.yml", {"kip": "yayin"})]))
 
     def test_video_yoksa_cikmissa_ya_da_ayar_kapaliysa_dokunmaz(self):
         self.assertEqual((self.calis()[0], self.baslatilan()), (0, []))
@@ -246,6 +268,12 @@ class IsAkislari(unittest.TestCase):
     def test_is_adlari_yedegin_aradigi_gibi(self):
         self.assertIn("'akşam hazırlığı' || 'sabah' }} · ${{ inputs.kip || 'otomatik' }}", self.metin("paylas.yml"))
         self.assertIn('run-name: "Magazin · ${{ inputs.kip }}', self.metin("magazin.yml"))
+
+    def test_is_suresi_en_uzun_beklemeye_yeter(self):
+        t = self.metin("yedek.yml")
+        bekleme = (Y.AKSAM[1].hour - Y.AKSAM[0].hour) * 60 + Y.AKSAM[1].minute - Y.AKSAM[0].minute
+        self.assertGreater(int(re.search(r"(?m)^    timeout-minutes: (\d+)", t)[1]), bekleme + 15)
+        self.assertGreater(int(re.search(r"timeout-minutes: (\d+)\n        run: python3 paylas/yedek.py bak", t)[1]), bekleme + 10)
 
     def test_sistem_surumu_sabit(self):
         for ad in ("paylas.yml", "magazin.yml", "yedek.yml"):

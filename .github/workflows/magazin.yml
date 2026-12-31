@@ -74,16 +74,52 @@ jobs:
           TARIH: ${{ steps.gerek.outputs.tarih }}
         run: python3 paylas/magazin.py bak "$TARIH" "bot/magazin/$TARIH"
 
-      - name: Araçlar (Playwright, ffmpeg)
+      # Video önceden çizilmiş, özel depoda hazır (aksama-bot uretim/hazir_video.py; Rıdvan 28 Ara 2026 "A", 3 ay ellemeden otomatik paylaşım).
+      # Dal yoksa ya da takım onaylı içerikle tutmazsa iş düşmez: aşağıdaki iki adım videoyu eskisi gibi şimdi çizer.
+      - name: Hazır video (aksama-bot, yalnız okuma)
+        id: takim
         if: steps.bak.outputs.var == 'evet'
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/checkout@v7
+        with:
+          repository: ridvancoskun1975-cpu/aksama-bot
+          token: ${{ secrets.BOT_OKUMA }}
+          ref: refs/heads/hazir/${{ steps.gerek.outputs.tarih }}
+          path: takim
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Hazır video onaylı içerikle aynı mı
+        id: hazir
+        if: steps.takim.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          TARIH: ${{ steps.gerek.outputs.tarih }}
+        run: python3 paylas/magazin.py hazir "$TARIH" "bot/magazin/$TARIH" takim "$RUNNER_TEMP/magazin/reel.mp4"
+
+      # Kurulum 28 Ara 2026 provasında 15 dk takılıp işi düşürdü: takılan deneme 4 dakikada kesilir, yeniden başlar.
+      - name: Araçlar (Playwright, ffmpeg)
+        if: steps.bak.outputs.var == 'evet' && steps.hazir.outputs.hazir != 'evet'
         timeout-minutes: 15
         run: |
-          python3 -m pip install --quiet playwright==1.63.0
-          python3 -m playwright install --with-deps chromium > /dev/null
-          command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          kur() {
+            python3 -m pip install --quiet playwright==1.63.0
+            python3 -m playwright install --with-deps chromium > /dev/null
+            command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          }
+          export -f kur
+          for i in 1 2 3; do
+            timeout -k 10 240 bash -ec kur && exit 0
+            echo "::warning::Araç kurulumu takıldı ya da düştü (deneme $i)."
+            sudo pkill -KILL -x "apt-get|dpkg" || true      # takılan kurulum kilidi tutmasın
+            sudo dpkg --configure -a > /dev/null || true
+          done
+          exit 1
 
       - name: Videoyu üret ve onaylı karelerle karşılaştır
-        if: steps.bak.outputs.var == 'evet'
+        if: steps.bak.outputs.var == 'evet' && steps.hazir.outputs.hazir != 'evet'
         timeout-minutes: 12
         env:
           TARIH: ${{ steps.gerek.outputs.tarih }}
