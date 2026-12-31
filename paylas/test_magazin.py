@@ -303,20 +303,21 @@ class HazirVideo(Temel):
         self.assertEqual(self.s.kaplar()[0][2]["audio_name"], "Terrace In Paris")
         self.assertEqual(len(self.s.yayinlar()), 3)
 
-    def test_islenemeyen_boydan_bir_kucugune_iner(self):
+    def test_en_iyi_boy_iki_kez_denenir_sonra_kucugune_iner(self):
         self.hazirla()
         yuklenen = []
 
         def yukle(adres, veri, b):
             yuklenen.append(veri)
-            if veri in (b"reel-720.mp4", b"reel-648.mp4"):
+            if veri in (b"reel-720.mp4", b"reel-648.mp4") or (veri == b"reel-hikaye-1.mp4" and yuklenen.count(veri) == 1):
                 h = P.GraphHatasi(400, {"error": {"message": "işlenemedi", "is_transient": True}})
                 h.islenemedi = True
                 raise h
             return {"success": True}
         R.ham_yukle = yukle
         kod, c = self.calis()
-        self.assertEqual((kod, yuklenen[:3]), (0, [b"reel-720.mp4", b"reel-648.mp4", b"reel-540.mp4"]))
+        self.assertEqual((kod, yuklenen), (0, [b"reel-720.mp4", b"reel-720.mp4", b"reel-648.mp4", b"reel-540.mp4", b"reel-hikaye-1.mp4", b"reel-hikaye-1.mp4",
+                                              b"reel-hikaye-2-720.mp4"]))
 
     def test_onaydan_sonra_degisen_bolumde_kullanilmaz(self):
         self.kur(ozet="baska")
